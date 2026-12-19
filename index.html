@@ -1,0 +1,1829 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Ocean Display">
+  <meta name="theme-color" content="#031326">
+  <meta name="format-detection" content="telephone=no">
+  <title>Ocean Display — Sea Surface &amp; Ship Wake</title>
+
+  <link rel="manifest" href="./manifest.json">
+  <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 180 180'%3E%3Crect width='180' height='180' fill='%23041528'/%3E%3Ccircle cx='90' cy='90' r='64' fill='%230a3252' stroke='%23e8f7ff' stroke-width='5'/%3E%3Cpath d='M36 96c16-24 38-24 54 0s38 24 54 0' fill='none' stroke='%2356d2dc' stroke-width='10' stroke-linecap='round'/%3E%3Cpath d='M42 74c14-18 32-18 48 0s32 18 48 0' fill='none' stroke='%23d8f6ff' stroke-width='6' stroke-linecap='round' opacity='0.88'/%3E%3Cpath d='M44 118c14-14 30-14 46 0s30 14 46 0' fill='none' stroke='%232c9ab8' stroke-width='7' stroke-linecap='round'/%3E%3C/svg%3E">
+
+  <style>
+    :root {
+      --panel-bg: rgba(5, 16, 30, 0.82);
+      --section-bg: rgba(255, 255, 255, 0.048);
+      --panel-border: rgba(168, 222, 248, 0.24);
+      --section-border: rgba(168, 222, 248, 0.13);
+      --text-primary: #eff7fd;
+      --text-secondary: rgba(196, 224, 242, 0.80);
+      --accent: #4ecbe0;
+      --accent-glow: rgba(78, 203, 224, 0.36);
+      --track-bg: rgba(255, 255, 255, 0.16);
+      --input-bg: rgba(2, 10, 20, 0.72);
+      --guide-green: #2efa6b;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #031326;
+      font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "SF Pro Display", "Segoe UI", sans-serif;
+      color: var(--text-primary);
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+      overscroll-behavior: none;
+    }
+
+    #ocean-canvas {
+      display: block;
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      touch-action: none;
+    }
+
+    #launch-hint {
+      position: fixed;
+      left: 50%;
+      bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+      transform: translateX(-50%);
+      padding: 10px 18px;
+      border-radius: 999px;
+      background: rgba(4, 16, 30, 0.68);
+      border: 1px solid rgba(178, 226, 248, 0.22);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      font-size: 12px;
+      color: rgba(228, 244, 254, 0.92);
+      pointer-events: none;
+      opacity: 1;
+      transition: opacity 0.8s ease;
+      white-space: nowrap;
+      z-index: 5;
+    }
+    #launch-hint.hidden { opacity: 0; }
+
+    #toast {
+      position: fixed;
+      left: 50%;
+      top: calc(18px + env(safe-area-inset-top, 0px));
+      transform: translateX(-50%) translateY(-10px);
+      padding: 8px 16px;
+      border-radius: 999px;
+      background: rgba(14, 48, 66, 0.92);
+      border: 1px solid rgba(78, 203, 224, 0.52);
+      color: #eefaff;
+      font-size: 12px;
+      font-weight: 600;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.22s ease, transform 0.22s ease;
+      z-index: 40;
+      white-space: nowrap;
+    }
+    #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+    #control-panel {
+      position: fixed;
+      right: calc(14px + env(safe-area-inset-right, 0px));
+      top: calc(14px + env(safe-area-inset-top, 0px));
+      bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+      width: min(430px, calc(100vw - 28px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)));
+      display: flex;
+      flex-direction: column;
+      border-radius: 22px;
+      background: var(--panel-bg);
+      border: 1px solid var(--panel-border);
+      box-shadow: 0 24px 60px rgba(0, 6, 18, 0.68), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+      backdrop-filter: blur(24px) saturate(165%);
+      -webkit-backdrop-filter: blur(24px) saturate(165%);
+      z-index: 20;
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transform: translateX(18px) scale(0.985);
+      transition: opacity 0.22s ease, transform 0.22s ease, visibility 0.22s ease;
+      touch-action: pan-y;
+    }
+    #control-panel.visible {
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+      transform: translateX(0) scale(1);
+    }
+
+    .panel-header {
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 13px 14px 9px;
+      border-bottom: 1px solid rgba(178, 224, 248, 0.14);
+    }
+    .panel-title-wrap { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+    .panel-title { font-size: 14.5px; font-weight: 700; letter-spacing: 0.02em; }
+    .panel-subtitle { font-size: 10.5px; color: var(--text-secondary); display: flex; align-items: center; gap: 6px; }
+    .status-dot { width: 6px; height: 6px; border-radius: 50%; background: rgba(160, 180, 200, 0.5); }
+    .status-dot.active { background: #4de09d; box-shadow: 0 0 8px rgba(77, 224, 157, 0.72); }
+
+    .header-actions { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
+    .icon-btn {
+      appearance: none;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: rgba(255, 255, 255, 0.09);
+      color: var(--text-primary);
+      border-radius: 10px;
+      min-width: 34px;
+      height: 32px;
+      padding: 0 9px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      white-space: nowrap;
+      transition: background 0.14s ease, border-color 0.14s ease;
+    }
+    .icon-btn:hover { background: rgba(78, 203, 224, 0.22); border-color: rgba(78, 203, 224, 0.55); }
+    .icon-btn:active { background: rgba(255, 255, 255, 0.28); }
+
+    .idle-bar-track { flex-shrink: 0; height: 2px; width: 100%; background: rgba(255, 255, 255, 0.06); overflow: hidden; }
+    #idle-bar-fill {
+      height: 100%;
+      width: 100%;
+      background: linear-gradient(90deg, rgba(78, 203, 224, 0.3), var(--accent));
+      transform-origin: left center;
+      transform: scaleX(1);
+    }
+
+    .preset-strip {
+      flex-shrink: 0;
+      display: flex;
+      gap: 5px;
+      padding: 8px 12px 4px;
+      overflow-x: auto;
+    }
+    .preset-btn {
+      flex: 1 0 auto;
+      appearance: none;
+      border: 1px solid rgba(178, 224, 248, 0.20);
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--text-primary);
+      border-radius: 999px;
+      padding: 5px 10px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.14s ease, border-color 0.14s ease;
+    }
+    .preset-btn:hover, .preset-btn.active {
+      background: rgba(78, 203, 224, 0.24);
+      border-color: var(--accent);
+    }
+
+    .quick-nav {
+      flex-shrink: 0;
+      display: flex;
+      gap: 4px;
+      padding: 4px 12px 6px;
+      overflow-x: auto;
+    }
+    .nav-pill {
+      flex: 1 0 auto;
+      appearance: none;
+      border: 1px solid rgba(178, 224, 248, 0.15);
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--text-secondary);
+      border-radius: 8px;
+      padding: 5px 8px;
+      font-size: 10.5px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .nav-pill:hover { background: rgba(255, 255, 255, 0.14); color: var(--text-primary); }
+
+    .panel-body {
+      flex: 1 1 auto;
+      overflow-y: auto;
+      padding: 6px 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      scroll-behavior: smooth;
+      -webkit-overflow-scrolling: touch;
+    }
+    .panel-body::-webkit-scrollbar { width: 5px; }
+    .panel-body::-webkit-scrollbar-thumb { background: rgba(180, 224, 248, 0.25); border-radius: 999px; }
+
+    .section-card {
+      background: var(--section-bg);
+      border: 1px solid var(--section-border);
+      border-radius: 14px;
+      padding: 10px 12px 9px;
+    }
+    .section-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 7px;
+      gap: 8px;
+    }
+    .section-title { font-size: 11.5px; font-weight: 700; letter-spacing: 0.04em; color: var(--accent); }
+    .section-badge { font-size: 10.5px; color: var(--text-secondary); font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 4px 0 8px;
+      margin-bottom: 6px;
+      border-bottom: 1px solid rgba(178, 224, 248, 0.10);
+    }
+    .toggle-label { font-size: 12px; font-weight: 600; display: flex; align-items: center; gap: 7px; }
+    .guide-swatch { width: 12px; height: 12px; border-radius: 3px; border: 2px solid var(--guide-green); box-shadow: 0 0 6px rgba(46, 250, 107, 0.55); }
+    .toggle-switch {
+      appearance: none;
+      position: relative;
+      width: 44px;
+      height: 24px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.18);
+      cursor: pointer;
+      transition: background 0.18s ease;
+    }
+    .toggle-switch::after {
+      content: "";
+      position: absolute;
+      top: 3px;
+      left: 3px;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #f4fbff;
+      transition: transform 0.18s ease;
+    }
+    .toggle-switch:checked { background: #22c55e; }
+    .toggle-switch:checked::after { transform: translateX(20px); }
+
+    .color-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 7px;
+      margin-top: 6px;
+    }
+    .color-item {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      background: rgba(0, 0, 0, 0.25);
+      border: 1px solid rgba(178, 224, 248, 0.14);
+      border-radius: 9px;
+      padding: 6px;
+    }
+    .color-item-label { font-size: 10.5px; color: var(--text-secondary); font-weight: 600; }
+    .color-item-controls { display: flex; align-items: center; gap: 4px; }
+    input[type="color"] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 26px;
+      height: 24px;
+      flex-shrink: 0;
+      border: 1px solid rgba(255, 255, 255, 0.35);
+      border-radius: 6px;
+      background: transparent;
+      padding: 1px;
+      cursor: pointer;
+    }
+    input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
+    input[type="color"]::-webkit-color-swatch { border: none; border-radius: 4px; }
+
+    input[type="text"].hex-input {
+      width: 100%;
+      min-width: 0;
+      height: 24px;
+      padding: 0 4px;
+      border-radius: 6px;
+      border: 1px solid rgba(178, 224, 248, 0.20);
+      background: var(--input-bg);
+      color: var(--text-primary);
+      font-family: ui-monospace, "SF Mono", Menlo, monospace;
+      font-size: 10.5px;
+      text-align: center;
+      text-transform: uppercase;
+      user-select: text;
+      -webkit-user-select: text;
+    }
+
+    .control-row { margin-bottom: 6px; }
+    .control-row:last-child { margin-bottom: 0; }
+    .control-label { font-size: 11.5px; font-weight: 500; color: var(--text-primary); display: block; margin-bottom: 1px; }
+    .control-controls { display: grid; grid-template-columns: 1fr 74px; align-items: center; gap: 9px; }
+
+    .num-wrap { position: relative; display: flex; align-items: center; }
+    input[type="number"] {
+      width: 100%;
+      height: 27px;
+      padding: 0 18px 0 6px;
+      border-radius: 7px;
+      border: 1px solid rgba(178, 224, 248, 0.25);
+      background: var(--input-bg);
+      color: var(--text-primary);
+      font-family: ui-monospace, "SF Mono", Menlo, monospace;
+      font-size: 11.5px;
+      font-weight: 600;
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+      user-select: text;
+      -webkit-user-select: text;
+      appearance: textfield;
+      -moz-appearance: textfield;
+    }
+    input[type="number"].no-unit { padding-right: 6px; }
+    input[type="number"]::-webkit-outer-spin-button,
+    input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+    input[type="number"]:focus, input[type="text"].hex-input:focus {
+      outline: none;
+      border-color: var(--accent);
+      box-shadow: 0 0 0 2px rgba(78, 203, 224, 0.28);
+    }
+    .num-unit { position: absolute; right: 5px; font-size: 10px; color: var(--text-secondary); pointer-events: none; }
+
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 25px;
+      background: transparent;
+      margin: 0;
+      cursor: pointer;
+      touch-action: pan-x;
+    }
+    input[type="range"]::-webkit-slider-runnable-track { height: 4px; border-radius: 999px; background: var(--track-bg); }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #f2fbff;
+      border: 2px solid var(--accent);
+      box-shadow: 0 2px 7px rgba(0, 0, 0, 0.45), 0 0 0 2px var(--accent-glow);
+      margin-top: -7px;
+    }
+    input[type="range"]::-moz-range-track { height: 4px; border-radius: 999px; background: var(--track-bg); }
+    input[type="range"]::-moz-range-thumb {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #f2fbff;
+      border: 2px solid var(--accent);
+    }
+
+    .panel-actions-footer {
+      flex-shrink: 0;
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      gap: 6px;
+      padding: 9px 12px 10px;
+      border-top: 1px solid rgba(178, 224, 248, 0.14);
+      background: rgba(2, 10, 22, 0.35);
+      border-radius: 0 0 22px 22px;
+    }
+    .footer-btn {
+      appearance: none;
+      border: 1px solid rgba(178, 224, 248, 0.22);
+      background: rgba(255, 255, 255, 0.08);
+      color: var(--text-primary);
+      border-radius: 10px;
+      height: 34px;
+      padding: 0 6px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.14s ease, border-color 0.14s ease;
+    }
+    .footer-btn.primary { background: rgba(78, 203, 224, 0.24); border-color: rgba(78, 203, 224, 0.62); }
+    .footer-btn:hover { background: rgba(78, 203, 224, 0.32); }
+
+    .sun-color-inline {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 6px;
+      gap: 8px;
+    }
+    .sun-color-inline input[type="text"].hex-input { width: 82px; }
+
+    #webgl-error {
+      display: none;
+      position: fixed;
+      inset: 0;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      text-align: center;
+      background: #031326;
+      color: #dcebf7;
+      font-size: 15px;
+      line-height: 1.6;
+      z-index: 50;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="ocean-canvas" aria-label="真上90度・スクロール海面と航跡シミュレーション"></canvas>
+
+  <div id="launch-hint" role="status">マウス移動 / ダブルタップで設定表示（5秒無操作で自動非表示）</div>
+  <div id="toast" role="status" aria-live="polite"></div>
+
+  <aside id="control-panel" aria-label="海面・航跡パラメータ設定" aria-hidden="true">
+    <div class="panel-header">
+      <div class="panel-title-wrap">
+        <span class="panel-title">海面・航跡ディスプレイ設定</span>
+        <span class="panel-subtitle">
+          <span id="wakelock-dot" class="status-dot"></span>
+          <span id="wakelock-label">スリープ防止: 確認中</span>
+        </span>
+      </div>
+      <div class="header-actions">
+        <button id="btn-fullscreen" class="icon-btn" type="button" title="全画面切替">全画面</button>
+        <button id="btn-close" class="icon-btn" type="button" aria-label="閉じる">✕</button>
+      </div>
+    </div>
+
+    <div class="idle-bar-track" aria-hidden="true"><div id="idle-bar-fill"></div></div>
+
+    <div class="preset-strip" aria-label="海面プリセット">
+      <button type="button" class="preset-btn active" data-preset="deepOcean">遠洋・深海</button>
+      <button type="button" class="preset-btn" data-preset="tropicalShallow">南国・浅瀬</button>
+      <button type="button" class="preset-btn" data-preset="stormyNorth">荒海・北海</button>
+      <button type="button" class="preset-btn" data-preset="sunsetCruise">夕景・黄金海</button>
+    </div>
+
+    <nav class="quick-nav" aria-label="セクション移動">
+      <button type="button" class="nav-pill" data-scroll="sec-sea">海面&amp;光</button>
+      <button type="button" class="nav-pill" data-scroll="sec-waves">波・泡</button>
+      <button type="button" class="nav-pill" data-scroll="sec-v-wake">V字</button>
+      <button type="button" class="nav-pill" data-scroll="sec-prop">水流</button>
+      <button type="button" class="nav-pill" data-scroll="sec-bow">船首</button>
+      <button type="button" class="nav-pill" data-scroll="sec-side">側面</button>
+      <button type="button" class="nav-pill" data-scroll="sec-light">光</button>
+      <button type="button" class="nav-pill" data-scroll="sec-ship">船</button>
+    </nav>
+
+    <div class="panel-body" id="panel-body">
+      <!-- 1. Sea & Guide -->
+      <section class="section-card" id="sec-sea">
+        <div class="section-header">
+          <span class="section-title">海面＆光</span>
+          <span class="section-badge">水深・カラー</span>
+        </div>
+
+        <label class="toggle-row" for="chk-guide">
+          <span class="toggle-label"><span class="guide-swatch"></span>船体ガイド表示（緑線）</span>
+          <input id="chk-guide" class="toggle-switch" type="checkbox">
+        </label>
+
+        <div id="mount-sea"></div>
+
+        <div class="color-grid">
+          <div class="color-item">
+            <span class="color-item-label">浅瀬</span>
+            <div class="color-item-controls">
+              <input id="pick-shallow" type="color" value="#1b7c92" aria-label="浅瀬の色">
+              <input id="hex-shallow" class="hex-input" type="text" maxlength="7" value="#1B7C92" aria-label="浅瀬HEX">
+            </div>
+          </div>
+          <div class="color-item">
+            <span class="color-item-label">深海</span>
+            <div class="color-item-controls">
+              <input id="pick-deep" type="color" value="#051c36" aria-label="深海の色">
+              <input id="hex-deep" class="hex-input" type="text" maxlength="7" value="#051C36" aria-label="深海HEX">
+            </div>
+          </div>
+          <div class="color-item">
+            <span class="color-item-label">海底</span>
+            <div class="color-item-controls">
+              <input id="pick-seabed" type="color" value="#246268" aria-label="海底の色">
+              <input id="hex-seabed" class="hex-input" type="text" maxlength="7" value="#246268" aria-label="海底HEX">
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. Ocean Waves & Global Noise -->
+      <section class="section-card" id="sec-waves">
+        <div class="section-header">
+          <span class="section-title">海面波・全体ノイズ</span>
+          <span class="section-badge" id="badge-current">180°</span>
+        </div>
+        <div id="mount-waves"></div>
+      </section>
+
+      <!-- 3. 1. V-Wake -->
+      <section class="section-card" id="sec-v-wake">
+        <div class="section-header">
+          <span class="section-title">1. V字航跡（ハの字波）</span>
+          <span class="section-badge">Kelvin Arms</span>
+        </div>
+        <div id="mount-v-wake"></div>
+      </section>
+
+      <!-- 4. 2. Center Prop Wash -->
+      <section class="section-card" id="sec-prop">
+        <div class="section-header">
+          <span class="section-title">2. 中央スクリュー流</span>
+          <span class="section-badge">Prop Wash</span>
+        </div>
+        <div id="mount-prop"></div>
+      </section>
+
+      <!-- 5. 3. Bow Spray -->
+      <section class="section-card" id="sec-bow">
+        <div class="section-header">
+          <span class="section-title">3. 船首のしぶき</span>
+          <span class="section-badge">Bow Spray</span>
+        </div>
+        <div id="mount-bow"></div>
+      </section>
+
+      <!-- 6. 4. Hull Side Foam -->
+      <section class="section-card" id="sec-side">
+        <div class="section-header">
+          <span class="section-title">4. 船体側面の泡</span>
+          <span class="section-badge">Side Foam</span>
+        </div>
+        <div id="mount-side"></div>
+      </section>
+
+      <!-- 7. Light Settings -->
+      <section class="section-card" id="sec-light">
+        <div class="section-header">
+          <span class="section-title">光の設定</span>
+          <span class="section-badge">Sun &amp; Glint</span>
+        </div>
+        <div class="sun-color-inline">
+          <span class="control-label" style="margin:0;">太陽光の色</span>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <input id="pick-sun" type="color" value="#fff5e0" aria-label="太陽光の色">
+            <input id="hex-sun" class="hex-input" type="text" maxlength="7" value="#FFF5E0" aria-label="太陽光HEX">
+          </div>
+        </div>
+        <div id="mount-light"></div>
+      </section>
+
+      <!-- 8. Ship / Plastic Model Settings -->
+      <section class="section-card" id="sec-ship">
+        <div class="section-header">
+          <span class="section-title">船・プラモデル設定</span>
+          <span class="section-badge" id="badge-heading">0° (↑)</span>
+        </div>
+        <div id="mount-ship"></div>
+      </section>
+    </div>
+
+    <div class="panel-actions-footer">
+      <button id="btn-save" class="footer-btn primary" type="button">現在の設定を保存</button>
+      <button id="btn-reset" class="footer-btn" type="button">デフォルトに戻す</button>
+      <button id="btn-json" class="footer-btn" type="button">JSON出力(コピー)</button>
+    </div>
+  </aside>
+
+  <div id="webgl-error">
+    WebGL 1.0 を初期化できませんでした。<br>ハードウェアアクセラレーションが有効なブラウザで開いてください。
+  </div>
+
+  <!-- =========================================================
+       Vertex Shader (WebGL 1.0 Full-screen Quad)
+       ========================================================= -->
+  <script id="vertex-shader" type="x-shader/x-vertex">
+    attribute vec2 aPosition;
+    varying vec2 vUv;
+
+    void main() {
+      vUv = aPosition * 0.5 + 0.5;
+      gl_Position = vec4(aPosition, 0.0, 1.0);
+    }
+  </script>
+
+  <!-- =========================================================
+       Fragment Shader (WebGL 1.0 Orthographic Ocean + 4-Part Wake)
+       Uses packed vec4 uniforms for rock-solid WebGL 1.0 compatibility.
+       ========================================================= -->
+  <script id="fragment-shader" type="x-shader/x-fragment">
+    #ifdef GL_FRAGMENT_PRECISION_HIGH
+      precision highp float;
+    #else
+      precision mediump float;
+    #endif
+
+    varying vec2 vUv;
+
+    // Core viewport & scroll
+    uniform vec4  uView;          // x=resX, y=resY, z=time, w=scale
+    uniform vec4  uScrolls;       // xy=oceanWorldScroll, zw=currentFlowDir (unit)
+    uniform vec4  uColorsDepth;   // x=waterDepth, y=wakeFlow, z=guideEnabled, w=sunAzimRad
+
+    // Color palette
+    uniform vec3  uShallowColor;
+    uniform vec3  uDeepColor;
+    uniform vec3  uSeabedColor;
+    uniform vec3  uSunColor;
+    uniform vec3  uSunDir;
+
+    // Ocean wave parameters
+    uniform vec4  uWave;          // x=bigWaveHeight, y=waveFine, z=rippleNoise, w=floatingFoam
+
+    // Ship local frame parameters
+    uniform vec4  uShip;          // x=shipLength, y=shipWidth, z=headingRad, w=shipSpeed
+
+    // 4-part wake parameters (packed)
+    uniform vec4  uV1;            // x=vAngleRad, y=vMaxWidth, z=vSatDist, w=vThickness
+    uniform vec4  uV2;            // x=vDecay, y=vNoise, z=vIntensity, w=propWidth
+    uniform vec4  uPropBow;       // x=propIntensity, y=propNoise, z=propDecay, w=bowWidth
+    uniform vec4  uBowSide;       // x=bowNoise, y=bowIntensity, z=sideWidth, w=sideNoise
+    uniform float uSideIntensity;
+
+    // Irrational-like rotation matrices to suppress periodic tiling
+    const mat2 ROT_1 = mat2( 0.84147, -0.54030,  0.54030,  0.84147);
+    const mat2 ROT_2 = mat2( 0.58168,  0.81342, -0.81342,  0.58168);
+    const mat2 ROT_3 = mat2(-0.73737,  0.67549, -0.67549, -0.73737);
+    const mat2 ROT_4 = mat2( 0.36236, -0.93204,  0.93204,  0.36236);
+    const mat2 ROT_5 = mat2(-0.91113, -0.41212,  0.41212, -0.91113);
+
+    float hash21(vec2 p) {
+      p = fract(p * vec2(123.34, 456.21));
+      p += dot(p, p + 45.32);
+      return fract(p.x * p.y);
+    }
+
+    float vnoise(vec2 p) {
+      vec2 i = floor(p);
+      vec2 f = fract(p);
+      vec2 u = f * f * (3.0 - 2.0 * f);
+      float a = hash21(i);
+      float b = hash21(i + vec2(1.0, 0.0));
+      float c = hash21(i + vec2(0.0, 1.0));
+      float d = hash21(i + vec2(1.0, 1.0));
+      return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+    }
+
+    vec3 vnoiseGrad(vec2 p) {
+      vec2 i = floor(p);
+      vec2 f = fract(p);
+      vec2 u = f * f * (3.0 - 2.0 * f);
+      vec2 du = 6.0 * f * (1.0 - f);
+      float a = hash21(i);
+      float b = hash21(i + vec2(1.0, 0.0));
+      float c = hash21(i + vec2(0.0, 1.0));
+      float d = hash21(i + vec2(1.0, 1.0));
+      float k1 = b - a;
+      float k2 = c - a;
+      float k3 = a - b - c + d;
+      return vec3(a + k1 * u.x + k2 * u.y + k3 * u.x * u.y,
+                  du * vec2(k1 + k3 * u.y, k2 + k3 * u.x));
+    }
+
+    float ridgeNoise(vec2 p) {
+      float n = vnoise(p);
+      float r = 1.0 - abs(n * 2.0 - 1.0);
+      return r * r * r;
+    }
+
+    // Waterline ship hull half-width profile along local longitudinal axis y (-halfL..+halfL)
+    float hullHalfWidthAt(float y, float halfL, float halfW) {
+      float u = clamp(y / max(0.005, halfL), -1.0, 1.0);
+      if (u >= 0.0) {
+        return halfW * pow(max(0.0, 1.0 - u), 0.56);
+      }
+      return halfW * (0.64 + 0.36 * smoothstep(-1.0, -0.18, u));
+    }
+
+    vec2 macroVariation(vec2 p, float t) {
+      float m1 = vnoise(ROT_1 * (p * 0.092) + vec2(t * 0.025, -t * 0.018));
+      float m2 = vnoise(ROT_3 * (p * 0.21)  + vec2(-t * 0.032, t * 0.021));
+      return vec2(smoothstep(0.18, 0.85, m1 * 0.65 + m2 * 0.35),
+                  smoothstep(0.22, 0.82, m2 * 0.60 + m1 * 0.40));
+    }
+
+    float oceanHeight(vec2 p, float t, float windEnergy) {
+      float fine = max(0.25, uWave.y);
+      float ripAmt = uWave.z;
+      vec2 sp = p * fine;
+
+      vec2 warp = vec2(
+        vnoise(ROT_2 * (sp * 0.34) + vec2(t * 0.09, -t * 0.06)),
+        vnoise(ROT_4 * (sp * 0.37) + vec2(-t * 0.07, t * 0.11))
+      ) - 0.5;
+      vec2 wp = sp + warp * 0.52;
+
+      vec2 p1 = ROT_1 * wp; p1.x *= 0.56; p1.y *= 1.38;
+      float w1 = ridgeNoise(p1 * 0.66 + vec2(0.0, t * 0.28));
+
+      vec2 p2 = ROT_2 * wp; p2.x *= 0.64; p2.y *= 1.24;
+      float w2 = ridgeNoise(p2 * 1.11 + vec2(-t * 0.21, t * 0.34));
+
+      vec2 p3 = ROT_3 * wp; p3.x *= 0.78;
+      float w3 = ridgeNoise(p3 * 2.17 + vec2(t * 0.48, -t * 0.26));
+
+      vec2 p4 = ROT_4 * sp;
+      float w4 = ridgeNoise(p4 * 3.83 + vec2(-t * 0.62, -t * 0.41));
+
+      vec2 p5 = ROT_5 * sp;
+      float w5 = vnoise(p5 * 7.20 + vec2(t * 0.86, t * 0.54));
+
+      float swellH = (w1 * 0.62 + w2 * 0.38) * (0.58 * uWave.x);
+      float chopH  = (w3 * 0.60 + w4 * 0.40) * (0.28 * mix(0.75, 1.18, windEnergy) * mix(0.35, 1.0, clamp(uWave.x, 0.0, 1.5)));
+      float ripH   = w5 * (0.14 * ripAmt * mix(0.80, 1.20, windEnergy));
+      return swellH + chopH + ripH;
+    }
+
+    vec2 microCapillarySlope(vec2 p, float t) {
+      float fine = max(0.25, uWave.y);
+      vec3 g1 = vnoiseGrad(ROT_3 * (p * fine * 11.8) + vec2(t * 1.05, -t * 0.72));
+      vec3 g2 = vnoiseGrad(ROT_5 * (p * fine * 22.9) + vec2(-t * 1.42, t * 0.94));
+      return (-(g1.yz * ROT_3) * 0.062 - (g2.yz * ROT_5) * 0.038) * uWave.z;
+    }
+
+    float computeLacePattern(vec2 p, float t) {
+      vec2 f1 = ROT_2 * (p * 5.2)  + vec2(t * 0.28, -t * 0.21);
+      vec2 f2 = ROT_4 * (p * 12.1) + vec2(-t * 0.44, t * 0.37);
+      vec2 f3 = ROT_1 * (p * 24.8) + vec2(t * 0.56,  t * 0.42);
+      float webA = 1.0 - abs(vnoise(f1) * 2.0 - 1.0);
+      float webB = 1.0 - abs(vnoise(f2) * 2.0 - 1.0);
+      float bubbles = vnoise(f3);
+      float m = webA * 0.56 + webB * 0.44;
+      float lace = m * m;
+      lace = lace * lace;
+      return smoothstep(0.20, 0.68, lace * (0.72 + 0.56 * bubbles));
+    }
+
+    // Helper: advected multi-scale wake foam texture along hull longitudinal flow
+    float wakeFoamTex(vec2 localCoord, float flowShift, float scaleMul) {
+      vec2 q = vec2(localCoord.x * scaleMul, (localCoord.y + flowShift) * scaleMul * 0.78);
+      float n1 = vnoise(ROT_1 * (q * 1.35));
+      float n2 = 1.0 - abs(vnoise(ROT_3 * (q * 3.10) + vec2(0.0, flowShift * 0.35)) * 2.0 - 1.0);
+      float n3 = vnoise(ROT_4 * (q * 6.40) + vec2(n1 * 0.7, -flowShift * 0.2));
+      return clamp(n1 * 0.32 + (n2 * n2) * 0.42 + n3 * 0.26, 0.0, 1.0);
+    }
+
+    // Evaluates all 4 ship wake components + subtle Kelvin slope height bump
+    // Returns vec2(foamAmount, wakeWaveHeightBump)
+    vec2 computeShipWakes(vec2 sc, float t, float wakeFlow, float speedFactor) {
+      float halfL = max(0.01, uShip.x * 0.5);
+      float halfW = max(0.004, uShip.y * 0.5);
+      float x = sc.x;
+      float y = sc.y;
+      float absX = abs(x);
+      float sBow = halfL - y;      // distance aft from bow tip
+      float sStern = -halfL - y;   // distance aft from stern transom
+
+      float foamOut = 0.0;
+      float bumpOut = 0.0;
+
+      // Early hull geometry
+      float hullHW = hullHalfWidthAt(y, halfL, halfW);
+      float insideHull = (abs(y) <= halfL && absX <= hullHW) ? 1.0 : 0.0;
+
+      // ---------------------------------------------------------
+      // 1. V-Wake (Kelvin Divergent Arms / ハの字波)
+      // ---------------------------------------------------------
+      float vInt = uV2.z;
+      if (vInt > 0.001 && sBow > -0.02) {
+        float tanA = tan(clamp(uV1.x, 0.05, 0.96));
+        float maxW = max(0.02, uV1.y);
+        float satD = max(0.04, uV1.z);
+        float thick = max(0.004, uV1.w);
+        float decayD = max(0.06, uV2.x);
+        float vNoiseAmt = uV2.y;
+
+        float linSpread = max(0.0, sBow) * tanA;
+        float satBlend = smoothstep(0.0, satD, max(0.0, sBow));
+        float armOffset = mix(linSpread, maxW * (1.0 - exp(-max(0.0, sBow) / satD)), satBlend);
+        float armX = halfW * 0.22 + min(armOffset, maxW);
+
+        // Outer arm + faint secondary inner feather arm
+        float dArm = abs(absX - armX);
+        float effThick = thick * (0.62 + 0.72 * smoothstep(0.0, 0.45, max(0.0, sBow)));
+        float armCore = exp(-(dArm * dArm) / (effThick * effThick));
+
+        // Echelon wave ridge oscillation along the arm
+        float feather = 0.65 + 0.35 * sin((sBow - absX * 0.75) * 42.0 - wakeFlow * 16.0);
+        float armFade = exp(-max(0.0, sBow) / decayD) * smoothstep(-0.012, 0.03, sBow);
+
+        // Delicate broken lacy foam along Kelvin crest
+        float wTex = wakeFoamTex(vec2(x, -sBow), wakeFlow, 14.0);
+        float wLace = smoothstep(0.22, 0.78, wTex);
+        float noiseMod = mix(1.0, wLace, vNoiseAmt);
+
+        float vWave = armCore * armFade * feather;
+        foamOut += vWave * noiseMod * vInt * 0.86 * (1.0 - insideHull * 0.7);
+        bumpOut += vWave * 0.22 * vInt * speedFactor;
+
+        // Subtle inner secondary crest inside V-envelope
+        float dArm2 = abs(absX - armX * 0.74);
+        float arm2 = exp(-(dArm2 * dArm2) / (effThick * effThick * 0.9)) * armFade;
+        foamOut += arm2 * noiseMod * vInt * 0.28 * (1.0 - insideHull * 0.8);
+      }
+
+      // ---------------------------------------------------------
+      // 2. Center Prop Wash / Screw Stream (中央スクリュー流)
+      // ---------------------------------------------------------
+      float propInt = uPropBow.x;
+      if (propInt > 0.001 && sStern > -0.04) {
+        float pBaseW = max(0.004, uV2.w);
+        float pNoiseAmt = uPropBow.y;
+        float pDecayD = max(0.05, uPropBow.z);
+
+        float pS = max(0.0, sStern);
+        float pSpread = pBaseW * (0.85 + 0.65 * sqrt(pS + 0.02));
+        float pBand = exp(-(x * x) / (pSpread * pSpread));
+        float pFade = exp(-pS / pDecayD) * smoothstep(-0.03, 0.025, sStern);
+
+        // Turbulent fast-moving prop slip bubbles
+        float pTex = wakeFoamTex(vec2(x * 1.15, -sStern), wakeFlow * 1.48, 22.0);
+        float pFine = vnoise(vec2(x * 64.0, (sStern - wakeFlow * 1.8) * 34.0));
+        float pWeb = smoothstep(0.18, 0.82, pTex * 0.72 + pFine * 0.34);
+        float pNoiseMod = mix(1.0, pWeb, pNoiseAmt);
+
+        // Dual subtle bright shear edges inside screw track
+        float edgeGlow = 0.78 + 0.22 * smoothstep(0.2, 0.9, absX / pSpread);
+        foamOut += pBand * pFade * pNoiseMod * edgeGlow * propInt * 0.92;
+        bumpOut -= pBand * pFade * 0.06 * propInt;
+      }
+
+      // ---------------------------------------------------------
+      // 3. Bow Spray (船首のしぶき)
+      // ---------------------------------------------------------
+      float bowInt = uBowSide.y;
+      if (bowInt > 0.001 && abs(y - halfL) < 0.22) {
+        float bW = max(0.006, uPropBow.w);
+        float bNoiseAmt = uBowSide.x;
+
+        // Curved horseshoe bow wave hugging the pointed bow apex
+        float bowCurveY = halfL - (x * x) / max(0.008, bW * 1.15);
+        float dBow = y - bowCurveY;
+        float bowBand = exp(-(dBow * dBow) / max(0.00003, (bW * 0.42) * (bW * 0.42)));
+        float bowLateral = exp(-(x * x) / max(0.00008, (bW * 1.65) * (bW * 1.65)));
+        float bowFrontTrim = smoothstep(-0.045, 0.008, dBow + bW * 0.55);
+
+        float bTex = wakeFoamTex(vec2(x, -sBow), wakeFlow * 1.15, 28.0);
+        float bLace = smoothstep(0.16, 0.76, bTex);
+        float bNoiseMod = mix(1.0, bLace, bNoiseAmt);
+
+        float bowMask = bowBand * bowLateral * bowFrontTrim;
+        foamOut += bowMask * bNoiseMod * bowInt * 1.05;
+        bumpOut += bowMask * 0.16 * bowInt;
+      }
+
+      // ---------------------------------------------------------
+      // 4. Hull Side Foam (船体側面の泡)
+      // ---------------------------------------------------------
+      if (uSideIntensity > 0.001 && abs(y) <= halfL + 0.03) {
+        float sW = max(0.003, uBowSide.z);
+        float sNoiseAmt = uBowSide.w;
+
+        float dSide = abs(absX - hullHW);
+        float sideBand = exp(-(dSide * dSide) / max(0.000015, sW * sW));
+        float lenMask = smoothstep(-halfL - 0.025, -halfL + 0.02, y) * smoothstep(halfL + 0.02, halfL - 0.015, y);
+        // Stronger outside hull edge than directly underneath model centerline
+        float outBias = mix(0.28, 1.0, smoothstep(-0.006, 0.006, absX - hullHW));
+
+        float sTex = wakeFoamTex(vec2(x, y), wakeFlow * 1.08, 26.0);
+        float sLace = smoothstep(0.18, 0.78, sTex);
+        float sNoiseMod = mix(1.0, sLace, sNoiseAmt);
+
+        foamOut += sideBand * lenMask * outBias * sNoiseMod * uSideIntensity * 0.92;
+      }
+
+      return vec2(clamp(foamOut * speedFactor, 0.0, 1.0), bumpOut);
+    }
+
+    // Green alignment guide overlay for placing physical waterline ship models
+    vec3 applyHullGuide(vec3 col, vec2 sc, float pxSize) {
+      if (uColorsDepth.z < 0.5) return col;
+
+      float halfL = max(0.01, uShip.x * 0.5);
+      float halfW = max(0.004, uShip.y * 0.5);
+      float absX = abs(sc.x);
+      float y = sc.y;
+      float hullHW = hullHalfWidthAt(y, halfL, halfW);
+
+      float lineW = pxSize * 2.2;
+      float guide = 0.0;
+
+      // Hull silhouette outline
+      if (abs(y) <= halfL + lineW) {
+        float sideDist = abs(absX - hullHW);
+        guide = max(guide, 1.0 - smoothstep(lineW * 0.45, lineW * 1.25, sideDist));
+      }
+      // Stern transom line
+      if (absX <= hullHalfWidthAt(-halfL, halfL, halfW) + lineW) {
+        guide = max(guide, 1.0 - smoothstep(lineW * 0.45, lineW * 1.25, abs(y + halfL)));
+      }
+      // Longitudinal centerline (dashed)
+      if (abs(y) <= halfL + halfL * 0.14) {
+        float dash = step(0.42, fract(y * 18.0));
+        guide = max(guide, (1.0 - smoothstep(pxSize * 0.5, pxSize * 1.5, absX)) * (0.45 + 0.55 * dash) * 0.72);
+      }
+      // Transverse midship cross-line
+      if (absX <= halfW * 1.55) {
+        guide = max(guide, (1.0 - smoothstep(pxSize * 0.5, pxSize * 1.5, abs(y))) * 0.65);
+      }
+      // Bow indicator chevron at y = halfL + 0.03
+      float dyChev = y - (halfL + 0.032);
+      if (dyChev < 0.006 && dyChev > -0.022) {
+        float chevDist = abs(absX - (-dyChev * 0.95));
+        guide = max(guide, 1.0 - smoothstep(lineW * 0.4, lineW * 1.2, chevDist));
+      }
+
+      vec3 guideCol = vec3(0.18, 0.98, 0.42);
+      return mix(col, guideCol, clamp(guide * 0.92, 0.0, 1.0));
+    }
+
+    void main() {
+      vec2 res = uView.xy;
+      float t = uView.z;
+      float scale = uView.w;
+      float minDim = min(res.x, res.y);
+      vec2 centered = (gl_FragCoord.xy - 0.5 * res) / minDim;
+
+      // Rotate screen coordinate into ship-local frame
+      float hRad = uShip.z;
+      vec2 shipFwd   = vec2(sin(hRad), cos(hRad));
+      vec2 shipRight = vec2(cos(hRad), -sin(hRad));
+      vec2 shipCoord = vec2(dot(centered, shipRight), dot(centered, shipFwd));
+
+      // World sampling position for ocean waves
+      vec2 worldPos = centered * scale + uScrolls.xy;
+      vec2 macro = macroVariation(worldPos, t);
+      float macroTint = macro.x;
+      float windEnergy = macro.y;
+
+      // Evaluate ship wake components & wave bump
+      float wakeFlow = uColorsDepth.y;
+      float speedFactor = clamp(0.18 + uShip.w * 0.85, 0.0, 1.5);
+      vec2 wake = computeShipWakes(shipCoord, t, wakeFlow, speedFactor);
+      float wakeFoam = wake.x;
+      float wakeBump = wake.y;
+
+      // Ocean height & finite-difference normal
+      float eps = clamp(0.018 * (scale / 14.0), 0.012, 0.055);
+      float h  = oceanHeight(worldPos, t, windEnergy);
+      float hx = oceanHeight(worldPos + vec2(eps, 0.0), t, windEnergy);
+      float hy = oceanHeight(worldPos + vec2(0.0, eps), t, windEnergy);
+
+      vec2 slope = vec2(h - hx, h - hy) / eps;
+      vec2 microSlope = microCapillarySlope(worldPos, t);
+      float reliefScale = mix(0.29, 0.44, windEnergy);
+      vec3 N = normalize(vec3((slope + microSlope) * reliefScale, 1.0));
+
+      vec3 V = vec3(0.0, 0.0, 1.0);
+      vec3 L = normalize(uSunDir);
+      vec3 H = normalize(L + V);
+
+      float NdotL = max(dot(N, L), 0.0);
+      float NdotV = max(dot(N, V), 0.0);
+      float slopeMag = length(slope);
+
+      // Height normalization for depth/color blending
+      float denom = max(0.32, uWave.x * 0.65 + uWave.z * 0.25 + 0.12);
+      float heightNorm = clamp((h + wakeBump * 0.25) / denom, 0.0, 1.25);
+
+      // Depth-based water color gradient: shallow / deep / seabed
+      float depth = max(0.05, uColorsDepth.x);
+      float shallowVis = exp(-depth * 0.36);
+      float seabedPattern = 0.72 + 0.28 * vnoise(ROT_2 * (worldPos * 0.45));
+      vec3 seabedCol = uSeabedColor * seabedPattern;
+
+      vec3 deepBase = mix(uDeepColor * 0.85, uDeepColor * 1.16, macroTint);
+      vec3 shallowBase = mix(uShallowColor * 0.86, uShallowColor * 1.15, 1.0 - macroTint * 0.45);
+      vec3 bodyCol = mix(deepBase, shallowBase, clamp(shallowVis * 0.72 + smoothstep(0.42, 0.94, heightNorm) * 0.65, 0.0, 1.0));
+      bodyCol = mix(bodyCol, seabedCol, clamp(shallowVis * 0.42 * (1.0 - smoothstep(0.25, 0.90, heightNorm)), 0.0, 0.55));
+
+      // Oblique lighting, shadows & trough AO
+      float sunElevFactor = clamp(L.z, 0.10, 1.0);
+      float shadowMask = smoothstep(0.06, 0.92, NdotL);
+      float lighting = mix(mix(0.26, 0.52, sunElevFactor), 1.22, shadowMask);
+      float troughAO = mix(0.68, 1.06, smoothstep(0.08, 0.66, heightNorm));
+      vec3 col = bodyCol * lighting * troughAO * mix(vec3(0.80, 0.88, 0.98), uSunColor, 0.46);
+
+      // Subsurface crest glow
+      vec3 sssDir = normalize(L - N * 0.62);
+      float sss = pow(max(dot(V, -sssDir), 0.0), 3.0);
+      col += mix(uShallowColor, uSunColor, 0.22) * sss * smoothstep(0.38, 0.90, heightNorm) * 0.28;
+
+      // Fresnel sky reflection
+      vec3 skyCol = mix(vec3(0.24, 0.48, 0.72), uSunColor * 0.66 + vec3(0.16, 0.22, 0.30), 0.40);
+      float fresnel = 0.025 + 0.975 * pow(1.0 - NdotV, 4.2);
+      col = mix(col, skyCol, clamp(fresnel * 0.66, 0.0, 0.60));
+
+      // Specular glints
+      float NdotH = max(dot(N, H), 0.0);
+      float glint = (pow(NdotH, 24.0) * 0.22 + pow(NdotH, 220.0) * 1.65) * mix(1.42, 0.86, sunElevFactor);
+      col += uSunColor * glint * (0.72 + 0.48 * smoothstep(0.18, 0.85, heightNorm));
+
+      // Global floating ocean foam (lace netting)
+      float globalFoam = 0.0;
+      if (uWave.w > 0.001) {
+        float crestZone = smoothstep(0.46, 0.80, heightNorm + slopeMag * 0.14 + (windEnergy - 0.5) * 0.10);
+        float lace = computeLacePattern(worldPos * max(0.35, uWave.y * 0.9), t);
+        globalFoam = clamp(crestZone * lace * uWave.w, 0.0, 1.0);
+      }
+
+      // Combine ocean floating foam + 4-part ship wake foam
+      float totalFoam = clamp(globalFoam + wakeFoam, 0.0, 1.0);
+      if (totalFoam > 0.001) {
+        vec3 foamShadow = mix(vec3(0.56, 0.72, 0.84), uSunColor * 0.68, 0.30);
+        vec3 foamSunlit = mix(vec3(0.95, 0.985, 1.0), uSunColor, 0.34);
+        vec3 foamCol = mix(foamShadow, foamSunlit, smoothstep(0.08, 0.88, NdotL));
+        // Slight extra brightness inside intense ship bow/prop wakes
+        foamCol = mix(foamCol, vec3(0.97, 0.99, 1.0), wakeFoam * 0.32);
+        col = mix(col, foamCol, totalFoam);
+      }
+
+      // Subtle hull contact shadow underneath ship area (grounds the plastic model)
+      float halfL = max(0.01, uShip.x * 0.5);
+      float halfW = max(0.004, uShip.y * 0.5);
+      float hHW = hullHalfWidthAt(shipCoord.y, halfL, halfW);
+      if (abs(shipCoord.y) < halfL + 0.02 && abs(shipCoord.x) < hHW + 0.03) {
+        float dHullX = max(0.0, abs(shipCoord.x) - hHW);
+        float dHullY = max(0.0, abs(shipCoord.y) - halfL);
+        float dHull = length(vec2(dHullX, dHullY));
+        float shadow = exp(-(dHull * dHull) / 0.00028);
+        col *= 1.0 - shadow * 0.22;
+      }
+
+      // Filmic tone-mapping & subtle vignette
+      col = (col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14);
+      col *= 1.0 - smoothstep(0.54, 0.94, length(vUv - 0.5)) * 0.06;
+
+      // Placement guide overlay (drawn crisp on top after tone-mapping)
+      col = applyHullGuide(col, shipCoord, 1.0 / minDim);
+
+      gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+    }
+  </script>
+
+  <script>
+    (function () {
+      'use strict';
+
+      const STORAGE_KEY = 'ocean_wake_app_v3';
+      const IDLE_HIDE_MS = 5000;
+
+      const PRESETS = {
+        deepOcean: {
+          label: '遠洋・深海',
+          guideEnabled: false,
+          scale: 16.0,
+          waterDepth: 6.5,
+          shallowColor: '#1b7c92',
+          deepColor: '#051c36',
+          seabedColor: '#163844',
+          bigWaveHeight: 1.05,
+          waveFine: 1.00,
+          currentSpeed: 0.20,
+          currentDir: 180,
+          rippleNoise: 0.85,
+          floatingFoam: 0.65,
+          vAngle: 19.5,
+          vMaxWidth: 0.42,
+          vSatDist: 0.55,
+          vThickness: 0.042,
+          vDecay: 1.35,
+          vNoise: 0.65,
+          vIntensity: 0.85,
+          propWidth: 0.032,
+          propIntensity: 0.90,
+          propNoise: 0.72,
+          propDecay: 1.10,
+          bowWidth: 0.038,
+          bowNoise: 0.62,
+          bowIntensity: 0.95,
+          sideWidth: 0.014,
+          sideNoise: 0.68,
+          sideIntensity: 0.78,
+          sunAzimuth: 310,
+          sunElevation: 39,
+          sunColor: '#fff5e0',
+          shipLength: 0.46,
+          shipWidth: 0.072,
+          shipHeading: 0,
+          shipSpeed: 0.75
+        },
+        tropicalShallow: {
+          label: '南国・浅瀬',
+          guideEnabled: false,
+          scale: 14.0,
+          waterDepth: 1.35,
+          shallowColor: '#22c2c4',
+          deepColor: '#095f7c',
+          seabedColor: '#76b5a5',
+          bigWaveHeight: 0.62,
+          waveFine: 1.20,
+          currentSpeed: 0.12,
+          currentDir: 145,
+          rippleNoise: 1.10,
+          floatingFoam: 0.42,
+          vAngle: 18.0,
+          vMaxWidth: 0.36,
+          vSatDist: 0.48,
+          vThickness: 0.034,
+          vDecay: 1.05,
+          vNoise: 0.68,
+          vIntensity: 0.72,
+          propWidth: 0.028,
+          propIntensity: 0.82,
+          propNoise: 0.75,
+          propDecay: 0.88,
+          bowWidth: 0.032,
+          bowNoise: 0.58,
+          bowIntensity: 0.80,
+          sideWidth: 0.012,
+          sideNoise: 0.66,
+          sideIntensity: 0.68,
+          sunAzimuth: 225,
+          sunElevation: 56,
+          sunColor: '#fffbf0',
+          shipLength: 0.46,
+          shipWidth: 0.072,
+          shipHeading: 0,
+          shipSpeed: 0.55
+        },
+        stormyNorth: {
+          label: '荒海・北海',
+          guideEnabled: false,
+          scale: 18.0,
+          waterDepth: 8.5,
+          shallowColor: '#36586b',
+          deepColor: '#0c1824',
+          seabedColor: '#1a2730',
+          bigWaveHeight: 1.65,
+          waveFine: 0.90,
+          currentSpeed: 0.45,
+          currentDir: 205,
+          rippleNoise: 1.25,
+          floatingFoam: 1.35,
+          vAngle: 21.0,
+          vMaxWidth: 0.46,
+          vSatDist: 0.52,
+          vThickness: 0.056,
+          vDecay: 1.15,
+          vNoise: 0.80,
+          vIntensity: 0.92,
+          propWidth: 0.038,
+          propIntensity: 1.00,
+          propNoise: 0.82,
+          propDecay: 0.95,
+          bowWidth: 0.052,
+          bowNoise: 0.72,
+          bowIntensity: 1.15,
+          sideWidth: 0.020,
+          sideNoise: 0.78,
+          sideIntensity: 0.92,
+          sunAzimuth: 335,
+          sunElevation: 28,
+          sunColor: '#d8e6f5',
+          shipLength: 0.46,
+          shipWidth: 0.072,
+          shipHeading: 0,
+          shipSpeed: 0.90
+        },
+        sunsetCruise: {
+          label: '夕景・黄金海',
+          guideEnabled: false,
+          scale: 16.0,
+          waterDepth: 6.0,
+          shallowColor: '#2b5f74',
+          deepColor: '#071429',
+          seabedColor: '#1e3040',
+          bigWaveHeight: 0.95,
+          waveFine: 1.05,
+          currentSpeed: 0.18,
+          currentDir: 180,
+          rippleNoise: 0.92,
+          floatingFoam: 0.58,
+          vAngle: 19.0,
+          vMaxWidth: 0.40,
+          vSatDist: 0.56,
+          vThickness: 0.040,
+          vDecay: 1.40,
+          vNoise: 0.62,
+          vIntensity: 0.82,
+          propWidth: 0.030,
+          propIntensity: 0.86,
+          propNoise: 0.70,
+          propDecay: 1.18,
+          bowWidth: 0.036,
+          bowNoise: 0.60,
+          bowIntensity: 0.90,
+          sideWidth: 0.013,
+          sideNoise: 0.65,
+          sideIntensity: 0.74,
+          sunAzimuth: 285,
+          sunElevation: 16,
+          sunColor: '#ffaa64',
+          shipLength: 0.46,
+          shipWidth: 0.072,
+          shipHeading: 0,
+          shipSpeed: 0.70
+        }
+      };
+
+      const GROUPS = {
+        sea: [
+          { key: 'scale',      label: 'スケール（カメラ距離）', min: 4.0,  max: 42.0, step: 0.5,  dec: 1, unit: '' },
+          { key: 'waterDepth', label: '水深',                   min: 0.2,  max: 12.0, step: 0.1,  dec: 1, unit: 'm' }
+        ],
+        waves: [
+          { key: 'bigWaveHeight', label: '大波の高さ',         min: 0.0,  max: 2.5,  step: 0.05, dec: 2, unit: '' },
+          { key: 'waveFine',      label: '波の細かさ',         min: 0.3,  max: 2.5,  step: 0.05, dec: 2, unit: '' },
+          { key: 'currentSpeed',  label: '流速（海流）',       min: 0.0,  max: 2.5,  step: 0.05, dec: 2, unit: '' },
+          { key: 'currentDir',    label: '海流方向',           min: 0,    max: 360,  step: 1,    dec: 0, unit: '°' },
+          { key: 'rippleNoise',   label: '小波のノイズ量(起伏)', min: 0.0, max: 2.5,  step: 0.05, dec: 2, unit: '' },
+          { key: 'floatingFoam',  label: '海面全体の浮遊泡',   min: 0.0,  max: 2.0,  step: 0.05, dec: 2, unit: '' }
+        ],
+        vWake: [
+          { key: 'vAngle',     label: '展開角度',         min: 5,     max: 45,   step: 0.5,   dec: 1, unit: '°' },
+          { key: 'vMaxWidth',  label: '最大幅（飽和）',   min: 0.05,  max: 0.90, step: 0.01,  dec: 2, unit: '' },
+          { key: 'vSatDist',   label: '飽和距離',         min: 0.10,  max: 1.50, step: 0.02,  dec: 2, unit: '' },
+          { key: 'vThickness', label: 'V字波の太さ',      min: 0.008, max: 0.14, step: 0.002, dec: 3, unit: '' },
+          { key: 'vDecay',     label: '減衰距離',         min: 0.15,  max: 3.00, step: 0.05,  dec: 2, unit: '' },
+          { key: 'vNoise',     label: 'ノイズ',           min: 0.0,   max: 1.0,  step: 0.02,  dec: 2, unit: '' },
+          { key: 'vIntensity', label: '濃さ',             min: 0.0,   max: 2.0,  step: 0.05,  dec: 2, unit: '' }
+        ],
+        prop: [
+          { key: 'propWidth',     label: '流速幅',          min: 0.006, max: 0.14, step: 0.002, dec: 3, unit: '' },
+          { key: 'propIntensity', label: '水流の濃さ',      min: 0.0,   max: 2.0,  step: 0.05,  dec: 2, unit: '' },
+          { key: 'propNoise',     label: '水流ノイズ(乱れ)', min: 0.0,  max: 1.0,  step: 0.02,  dec: 2, unit: '' },
+          { key: 'propDecay',     label: '減衰距離',        min: 0.10,  max: 3.00, step: 0.05,  dec: 2, unit: '' }
+        ],
+        bow: [
+          { key: 'bowWidth',     label: 'しぶきの幅',     min: 0.010, max: 0.14, step: 0.002, dec: 3, unit: '' },
+          { key: 'bowNoise',     label: 'しぶきノイズ',   min: 0.0,   max: 1.0,  step: 0.02,  dec: 2, unit: '' },
+          { key: 'bowIntensity', label: 'しぶきの濃さ',   min: 0.0,   max: 2.0,  step: 0.05,  dec: 2, unit: '' }
+        ],
+        side: [
+          { key: 'sideWidth',     label: '側面の泡幅',    min: 0.004, max: 0.06, step: 0.001, dec: 3, unit: '' },
+          { key: 'sideNoise',     label: '泡ノイズ',      min: 0.0,   max: 1.0,  step: 0.02,  dec: 2, unit: '' },
+          { key: 'sideIntensity', label: '側面の泡の濃さ', min: 0.0,  max: 2.0,  step: 0.05,  dec: 2, unit: '' }
+        ],
+        light: [
+          { key: 'sunAzimuth',   label: '方位角', min: 0, max: 360, step: 1, dec: 0, unit: '°' },
+          { key: 'sunElevation', label: '仰角',   min: 5, max: 85,  step: 1, dec: 0, unit: '°' }
+        ],
+        ship: [
+          { key: 'shipLength',  label: '船の長さ',       min: 0.10, max: 1.20, step: 0.01,  dec: 2, unit: '' },
+          { key: 'shipWidth',   label: '船の幅',         min: 0.02, max: 0.30, step: 0.002, dec: 3, unit: '' },
+          { key: 'shipHeading', label: '船の向き(角度)', min: 0,    max: 360,  step: 1,     dec: 0, unit: '°' },
+          { key: 'shipSpeed',   label: '船速',           min: 0.0,  max: 3.0,  step: 0.05,  dec: 2, unit: '' }
+        ]
+      };
+
+      const ALL_NUMERIC_DEFS = Object.values(GROUPS).flat();
+      const DEFAULT_PARAMS = Object.assign({}, PRESETS.deepOcean);
+      delete DEFAULT_PARAMS.label;
+
+      function clampNum(v, min, max, fallback) {
+        const n = Number(v);
+        return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
+      }
+
+      function normalizeHex(hex, fallback) {
+        if (typeof hex !== 'string') return fallback;
+        const clean = hex.trim().replace(/^#/, '');
+        return /^[0-9a-fA-F]{6}$/.test(clean) ? ('#' + clean.toLowerCase()) : fallback;
+      }
+
+      function hexToVec3(hex) {
+        const c = normalizeHex(hex, '#000000').slice(1);
+        return [parseInt(c.slice(0, 2), 16) / 255, parseInt(c.slice(2, 4), 16) / 255, parseInt(c.slice(4, 6), 16) / 255];
+      }
+
+      function loadParams() {
+        const out = Object.assign({}, DEFAULT_PARAMS);
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (!raw) return out;
+          const p = JSON.parse(raw);
+          out.guideEnabled = Boolean(p.guideEnabled);
+          for (const d of ALL_NUMERIC_DEFS) {
+            if (p[d.key] !== undefined) out[d.key] = clampNum(p[d.key], d.min, d.max, DEFAULT_PARAMS[d.key]);
+          }
+          ['shallowColor', 'deepColor', 'seabedColor', 'sunColor'].forEach((ck) => {
+            if (p[ck]) out[ck] = normalizeHex(p[ck], DEFAULT_PARAMS[ck]);
+          });
+        } catch (_) {}
+        return out;
+      }
+
+      function persistParams() {
+        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(params)); } catch (_) {}
+      }
+
+      const params = loadParams();
+
+      // Build dual slider + numeric rows dynamically
+      const controlRefs = {};
+      function mountGroup(groupKey, containerId) {
+        const container = document.getElementById(containerId);
+        for (const d of GROUPS[groupKey]) {
+          const row = document.createElement('div');
+          row.className = 'control-row';
+
+          const label = document.createElement('label');
+          label.className = 'control-label';
+          label.htmlFor = 'sl-' + d.key;
+          label.textContent = d.label;
+
+          const controls = document.createElement('div');
+          controls.className = 'control-controls';
+
+          const sl = document.createElement('input');
+          sl.id = 'sl-' + d.key;
+          sl.type = 'range';
+          sl.min = String(d.min);
+          sl.max = String(d.max);
+          sl.step = String(d.step);
+
+          const wrap = document.createElement('div');
+          wrap.className = 'num-wrap';
+
+          const num = document.createElement('input');
+          num.id = 'num-' + d.key;
+          num.type = 'number';
+          num.min = String(d.min);
+          num.max = String(d.max);
+          num.step = String(d.step);
+          if (!d.unit) num.className = 'no-unit';
+
+          wrap.appendChild(num);
+          if (d.unit) {
+            const u = document.createElement('span');
+            u.className = 'num-unit';
+            u.textContent = d.unit;
+            wrap.appendChild(u);
+          }
+
+          controls.appendChild(sl);
+          controls.appendChild(wrap);
+          row.appendChild(label);
+          row.appendChild(controls);
+          container.appendChild(row);
+
+          controlRefs[d.key] = { sl, num, def: d };
+
+          sl.addEventListener('input', () => {
+            params[d.key] = clampNum(sl.value, d.min, d.max, DEFAULT_PARAMS[d.key]);
+            syncUI(d.key);
+            persistParams();
+            resetIdleTimer();
+          });
+
+          num.addEventListener('input', () => {
+            if (num.value === '' || num.value === '-') { resetIdleTimer(); return; }
+            const v = Number(num.value);
+            if (Number.isFinite(v)) {
+              params[d.key] = clampNum(v, d.min, d.max, DEFAULT_PARAMS[d.key]);
+              sl.value = d.dec === 0 ? String(Math.round(params[d.key])) : params[d.key].toFixed(d.dec);
+              updateBadges();
+              persistParams();
+            }
+            resetIdleTimer();
+          });
+
+          num.addEventListener('blur', () => {
+            params[d.key] = clampNum(num.value, d.min, d.max, params[d.key]);
+            syncUI(null);
+            persistParams();
+          });
+        }
+      }
+
+      mountGroup('sea', 'mount-sea');
+      mountGroup('waves', 'mount-waves');
+      mountGroup('vWake', 'mount-v-wake');
+      mountGroup('prop', 'mount-prop');
+      mountGroup('bow', 'mount-bow');
+      mountGroup('side', 'mount-side');
+      mountGroup('light', 'mount-light');
+      mountGroup('ship', 'mount-ship');
+
+      // DOM elements
+      const canvas = document.getElementById('ocean-canvas');
+      const errorOverlay = document.getElementById('webgl-error');
+      const launchHint = document.getElementById('launch-hint');
+      const toastEl = document.getElementById('toast');
+      const controlPanel = document.getElementById('control-panel');
+      const panelBody = document.getElementById('panel-body');
+      const idleBarFill = document.getElementById('idle-bar-fill');
+      const wakeLockDot = document.getElementById('wakelock-dot');
+      const wakeLockLabel = document.getElementById('wakelock-label');
+      const chkGuide = document.getElementById('chk-guide');
+      const badgeCurrent = document.getElementById('badge-current');
+      const badgeHeading = document.getElementById('badge-heading');
+      const btnFullscreen = document.getElementById('btn-fullscreen');
+      const btnClose = document.getElementById('btn-close');
+      const btnSave = document.getElementById('btn-save');
+      const btnReset = document.getElementById('btn-reset');
+      const btnJson = document.getElementById('btn-json');
+
+      let toastTimer = null;
+      function showToast(msg) {
+        toastEl.textContent = msg;
+        toastEl.classList.add('show');
+        if (toastTimer) clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2000);
+      }
+
+      function compass(deg) {
+        const d = ((Math.round(deg) % 360) + 360) % 360;
+        const dirs = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'];
+        return d + '° (' + dirs[Math.round(d / 45) % 8] + ')';
+      }
+
+      function updateBadges() {
+        badgeCurrent.textContent = compass(params.currentDir);
+        badgeHeading.textContent = compass(params.shipHeading);
+      }
+
+      // Color bindings (picker + HEX)
+      const COLOR_BINDINGS = [
+        { key: 'shallowColor', pick: 'pick-shallow', hex: 'hex-shallow' },
+        { key: 'deepColor',    pick: 'pick-deep',    hex: 'hex-deep' },
+        { key: 'seabedColor',  pick: 'pick-seabed',  hex: 'hex-seabed' },
+        { key: 'sunColor',     pick: 'pick-sun',     hex: 'hex-sun' }
+      ];
+
+      for (const cb of COLOR_BINDINGS) {
+        const pEl = document.getElementById(cb.pick);
+        const hEl = document.getElementById(cb.hex);
+        pEl.addEventListener('input', () => {
+          params[cb.key] = normalizeHex(pEl.value, params[cb.key]);
+          hEl.value = params[cb.key].toUpperCase();
+          persistParams();
+          resetIdleTimer();
+        });
+        hEl.addEventListener('input', () => {
+          const v = hEl.value.trim();
+          if (/^#?[0-9a-fA-F]{6}$/.test(v)) {
+            params[cb.key] = normalizeHex(v, params[cb.key]);
+            pEl.value = params[cb.key];
+            persistParams();
+          }
+          resetIdleTimer();
+        });
+        hEl.addEventListener('blur', () => {
+          hEl.value = params[cb.key].toUpperCase();
+        });
+      }
+
+      chkGuide.addEventListener('change', () => {
+        params.guideEnabled = chkGuide.checked;
+        persistParams();
+        resetIdleTimer();
+      });
+
+      function syncUI(skipNumKey) {
+        chkGuide.checked = Boolean(params.guideEnabled);
+        for (const d of ALL_NUMERIC_DEFS) {
+          const ref = controlRefs[d.key];
+          const formatted = d.dec === 0 ? String(Math.round(params[d.key])) : params[d.key].toFixed(d.dec);
+          ref.sl.value = formatted;
+          if (skipNumKey !== d.key) ref.num.value = formatted;
+        }
+        for (const cb of COLOR_BINDINGS) {
+          document.getElementById(cb.pick).value = params[cb.key];
+          document.getElementById(cb.hex).value = params[cb.key].toUpperCase();
+        }
+        updateBadges();
+      }
+
+      // Preset buttons
+      const presetBtns = document.querySelectorAll('.preset-btn');
+      presetBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const key = btn.getAttribute('data-preset');
+          const p = PRESETS[key];
+          if (!p) return;
+          const keepGuide = params.guideEnabled;
+          Object.assign(params, p);
+          delete params.label;
+          params.guideEnabled = keepGuide;
+          presetBtns.forEach((b) => b.classList.toggle('active', b === btn));
+          syncUI(null);
+          persistParams();
+          showToast('プリセット適用: ' + p.label);
+          resetIdleTimer();
+        });
+      });
+
+      // Quick jump navigation
+      document.querySelectorAll('[data-scroll]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const target = document.getElementById(btn.getAttribute('data-scroll'));
+          if (target) panelBody.scrollTo({ top: target.offsetTop - 6, behavior: 'smooth' });
+          resetIdleTimer();
+        });
+      });
+
+      // Save / Reset / JSON Copy / Fullscreen
+      btnSave.addEventListener('click', () => {
+        persistParams();
+        showToast('現在の設定を保存しました');
+        resetIdleTimer();
+      });
+
+      btnReset.addEventListener('click', () => {
+        Object.assign(params, DEFAULT_PARAMS);
+        presetBtns.forEach((b) => b.classList.toggle('active', b.getAttribute('data-preset') === 'deepOcean'));
+        syncUI(null);
+        persistParams();
+        showToast('デフォルト設定に戻しました');
+        resetIdleTimer();
+      });
+
+      btnJson.addEventListener('click', async () => {
+        const json = JSON.stringify(params, null, 2);
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(json);
+          } else {
+            const ta = document.createElement('textarea');
+            ta.value = json;
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            document.body.removeChild(ta);
+          }
+          showToast('設定JSONをコピーしました');
+        } catch (_) {
+          showToast('JSONコピーに失敗しました');
+        }
+        resetIdleTimer();
+      });
+
+      btnFullscreen.addEventListener('click', () => {
+        const docEl = document.documentElement;
+        if (!document.fullscreenElement && !document.webkitFullscreenElement) {
+          const req = docEl.requestFullscreen || docEl.webkitRequestFullscreen;
+          if (req) req.call(docEl).catch(() => {});
+        } else {
+          const exit = document.exitFullscreen || document.webkitExitFullscreen;
+          if (exit) exit.call(document).catch(() => {});
+        }
+        resetIdleTimer();
+      });
+
+      document.addEventListener('fullscreenchange', () => {
+        btnFullscreen.textContent = document.fullscreenElement ? '解除' : '全画面';
+      });
+
+      // Wake Lock API
+      let wakeLockSentinel = null;
+      function updateWakeLockUI(active, msg) {
+        wakeLockDot.classList.toggle('active', active);
+        wakeLockLabel.textContent = msg;
+      }
+      async function requestWakeLock() {
+        if (!('wakeLock' in navigator)) { updateWakeLockUI(false, 'スリープ防止: 非対応'); return; }
+        if (document.visibilityState !== 'visible') return;
+        try {
+          if (wakeLockSentinel && !wakeLockSentinel.released) { updateWakeLockUI(true, 'スリープ防止: 有効'); return; }
+          wakeLockSentinel = await navigator.wakeLock.request('screen');
+          updateWakeLockUI(true, 'スリープ防止: 有効');
+          wakeLockSentinel.addEventListener('release', () => updateWakeLockUI(false, 'スリープ防止: 待機中'));
+        } catch (_) {
+          updateWakeLockUI(false, 'スリープ防止: 操作で有効');
+        }
+      }
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') requestWakeLock(); });
+      window.addEventListener('pointerdown', () => { if (!wakeLockSentinel || wakeLockSentinel.released) requestWakeLock(); }, { passive: true });
+      requestWakeLock();
+
+      // WebGL 1.0 setup
+      const gl = canvas.getContext('webgl', {
+        alpha: false,
+        antialias: false,
+        depth: false,
+        stencil: false,
+        powerPreference: 'high-performance',
+        preserveDrawingBuffer: false
+      }) || canvas.getContext('experimental-webgl');
+
+      if (!gl) {
+        errorOverlay.style.display = 'flex';
+        launchHint.classList.add('hidden');
+        return;
+      }
+
+      let program = null, u = {}, isContextLost = false;
+      function compileShader(type, src) {
+        const s = gl.createShader(type);
+        gl.shaderSource(s, src);
+        gl.compileShader(s);
+        if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+          const log = gl.getShaderInfoLog(s);
+          gl.deleteShader(s);
+          throw new Error('Shader compile error: ' + log);
+        }
+        return s;
+      }
+
+      function initWebGL() {
+        const vs = compileShader(gl.VERTEX_SHADER, document.getElementById('vertex-shader').textContent);
+        const fs = compileShader(gl.FRAGMENT_SHADER, document.getElementById('fragment-shader').textContent);
+        program = gl.createProgram();
+        gl.attachShader(program, vs);
+        gl.attachShader(program, fs);
+        gl.linkProgram(program);
+        gl.deleteShader(vs);
+        gl.deleteShader(fs);
+        if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+          throw new Error('Program link error: ' + gl.getProgramInfoLog(program));
+        }
+        gl.useProgram(program);
+
+        const buf = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+        const loc = gl.getAttribLocation(program, 'aPosition');
+        gl.enableVertexAttribArray(loc);
+        gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+
+        u = {
+          view:          gl.getUniformLocation(program, 'uView'),
+          scrolls:       gl.getUniformLocation(program, 'uScrolls'),
+          colorsDepth:   gl.getUniformLocation(program, 'uColorsDepth'),
+          shallowColor:  gl.getUniformLocation(program, 'uShallowColor'),
+          deepColor:     gl.getUniformLocation(program, 'uDeepColor'),
+          seabedColor:   gl.getUniformLocation(program, 'uSeabedColor'),
+          sunColor:      gl.getUniformLocation(program, 'uSunColor'),
+          sunDir:        gl.getUniformLocation(program, 'uSunDir'),
+          wave:          gl.getUniformLocation(program, 'uWave'),
+          ship:          gl.getUniformLocation(program, 'uShip'),
+          v1:            gl.getUniformLocation(program, 'uV1'),
+          v2:            gl.getUniformLocation(program, 'uV2'),
+          propBow:       gl.getUniformLocation(program, 'uPropBow'),
+          bowSide:       gl.getUniformLocation(program, 'uBowSide'),
+          sideIntensity: gl.getUniformLocation(program, 'uSideIntensity')
+        };
+        resizeCanvas();
+      }
+
+      function resizeCanvas() {
+        const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+        const w = Math.max(1, Math.round((canvas.clientWidth || window.innerWidth) * dpr));
+        const h = Math.max(1, Math.round((canvas.clientHeight || window.innerHeight) * dpr));
+        if (canvas.width !== w || canvas.height !== h) {
+          canvas.width = w;
+          canvas.height = h;
+        }
+        gl.viewport(0, 0, canvas.width, canvas.height);
+      }
+
+      window.addEventListener('resize', resizeCanvas, { passive: true });
+      window.addEventListener('orientationchange', () => setTimeout(resizeCanvas, 120), { passive: true });
+      canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); isContextLost = true; }, false);
+      canvas.addEventListener('webglcontextrestored', () => {
+        isContextLost = false;
+        try { initWebGL(); } catch (err) { console.error(err); errorOverlay.style.display = 'flex'; }
+      }, false);
+      try { initWebGL(); } catch (err) { console.error(err); errorOverlay.style.display = 'flex'; return; }
+
+      // Panel auto-show on mouse move & 5s auto-hide
+      let panelVisible = false, lastActivityMs = 0, hideTimerId = null;
+      function setPanelVisible(vis) {
+        panelVisible = vis;
+        controlPanel.classList.toggle('visible', vis);
+        controlPanel.setAttribute('aria-hidden', String(!vis));
+        if (vis) { launchHint.classList.add('hidden'); resetIdleTimer(); }
+        else {
+          if (hideTimerId) { clearTimeout(hideTimerId); hideTimerId = null; }
+          if (document.activeElement && controlPanel.contains(document.activeElement)) document.activeElement.blur();
+        }
+      }
+      function resetIdleTimer() {
+        lastActivityMs = performance.now();
+        if (hideTimerId) clearTimeout(hideTimerId);
+        hideTimerId = setTimeout(() => setPanelVisible(false), IDLE_HIDE_MS);
+      }
+      function reveal() { if (!panelVisible) setPanelVisible(true); else resetIdleTimer(); }
+
+      window.addEventListener('mousemove', reveal, { passive: true });
+      window.addEventListener('pointermove', (e) => { if (e.pointerType !== 'touch') reveal(); }, { passive: true });
+      ['pointerdown', 'pointermove', 'touchstart', 'input', 'change', 'keydown', 'wheel', 'focusin'].forEach((ev) => {
+        controlPanel.addEventListener(ev, () => { if (panelVisible) resetIdleTimer(); }, { passive: true });
+      });
+      btnClose.addEventListener('click', () => setPanelVisible(false));
+
+      // Double-tap toggle for iPad touch
+      let lastTap = 0, lastTapX = 0, lastTapY = 0;
+      canvas.addEventListener('touchend', (e) => {
+        if (e.changedTouches.length !== 1) return;
+        const t = e.changedTouches[0];
+        const now = Date.now();
+        const dt = now - lastTap;
+        const dx = t.clientX - lastTapX;
+        const dy = t.clientY - lastTapY;
+        if (dt > 40 && dt < 320 && dx * dx + dy * dy < 42 * 42) {
+          e.preventDefault();
+          setPanelVisible(!panelVisible);
+          lastTap = 0;
+        } else {
+          lastTap = now; lastTapX = t.clientX; lastTapY = t.clientY;
+        }
+      }, { passive: false });
+
+      document.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false });
+      document.addEventListener('gesturechange', (e) => e.preventDefault(), { passive: false });
+      document.addEventListener('contextmenu', (e) => e.preventDefault());
+
+      syncUI(null);
+      setTimeout(() => launchHint.classList.add('hidden'), 3200);
+
+      // Render loop
+      let simTime = 0, scrollX = 0, scrollY = 0, wakeFlow = 0;
+      let lastMs = performance.now();
+
+      function render(nowMs) {
+        requestAnimationFrame(render);
+
+        if (panelVisible) {
+          const rem = Math.max(0, 1 - (nowMs - lastActivityMs) / IDLE_HIDE_MS);
+          idleBarFill.style.transform = 'scaleX(' + rem.toFixed(4) + ')';
+        }
+        if (isContextLost || document.visibilityState === 'hidden') { lastMs = nowMs; return; }
+
+        const dt = Math.min(Math.max((nowMs - lastMs) * 0.001, 0), 0.1);
+        lastMs = nowMs;
+
+        const shipRad = params.shipHeading * (Math.PI / 180);
+        const shipFx = Math.sin(shipRad);
+        const shipFy = Math.cos(shipRad);
+        const curRad = params.currentDir * (Math.PI / 180);
+        const curFx = Math.sin(curRad);
+        const curFy = Math.cos(curRad);
+
+        // Ocean scrolls past moving ship AND drifts with current
+        scrollX += (shipFx * params.shipSpeed * 0.85 - curFx * params.currentSpeed) * dt * (params.scale * 0.16);
+        scrollY += (shipFy * params.shipSpeed * 0.85 - curFy * params.currentSpeed) * dt * (params.scale * 0.16);
+        simTime += (0.85 + params.currentSpeed * 0.35) * dt;
+        wakeFlow += (0.35 + params.shipSpeed * 1.15) * dt * 0.25;
+
+        const elevRad = params.sunElevation * (Math.PI / 180);
+        const azimRad = params.sunAzimuth * (Math.PI / 180);
+        const cosE = Math.cos(elevRad);
+
+        resizeCanvas();
+        gl.useProgram(program);
+
+        gl.uniform4f(u.view, canvas.width, canvas.height, simTime, params.scale);
+        gl.uniform4f(u.scrolls, scrollX, scrollY, curFx, curFy);
+        gl.uniform4f(u.colorsDepth, params.waterDepth, wakeFlow, params.guideEnabled ? 1.0 : 0.0, azimRad);
+
+        gl.uniform3fv(u.shallowColor, hexToVec3(params.shallowColor));
+        gl.uniform3fv(u.deepColor, hexToVec3(params.deepColor));
+        gl.uniform3fv(u.seabedColor, hexToVec3(params.seabedColor));
+        gl.uniform3fv(u.sunColor, hexToVec3(params.sunColor));
+        gl.uniform3f(u.sunDir, cosE * Math.sin(azimRad), cosE * Math.cos(azimRad), Math.sin(elevRad));
+
+        gl.uniform4f(u.wave, params.bigWaveHeight, params.waveFine, params.rippleNoise, params.floatingFoam);
+        gl.uniform4f(u.ship, params.shipLength, params.shipWidth, shipRad, params.shipSpeed);
+
+        gl.uniform4f(u.v1, params.vAngle * (Math.PI / 180), params.vMaxWidth, params.vSatDist, params.vThickness);
+        gl.uniform4f(u.v2, params.vDecay, params.vNoise, params.vIntensity, params.propWidth);
+        gl.uniform4f(u.propBow, params.propIntensity, params.propNoise, params.propDecay, params.bowWidth);
+        gl.uniform4f(u.bowSide, params.bowNoise, params.bowIntensity, params.sideWidth, params.sideNoise);
+        gl.uniform1f(u.sideIntensity, params.sideIntensity);
+
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      }
+      requestAnimationFrame(render);
+    })();
+  </script>
+</body>
+</html>

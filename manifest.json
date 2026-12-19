@@ -1,0 +1,19 @@
+{
+  "name": "Ocean Display — 航跡・海面シミュレーター",
+  "short_name": "Ocean Display",
+  "description": "ウォーターライン艦船モデル展示用・真上90度俯瞰のスクロール海面＋4種航跡シミュレーション",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#031326",
+  "theme_color": "#031326",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' fill='%23041528'/%3E%3Ccircle cx='256' cy='256' r='186' fill='%230a3252' stroke='%23e8f7ff' stroke-width='14'/%3E%3Cpath d='M98 274c46-68 110-68 158 0s112 68 158 0' fill='none' stroke='%2356d2dc' stroke-width='28' stroke-linecap='round'/%3E%3Cpath d='M116 210c40-50 94-50 140 0s100 50 140 0' fill='none' stroke='%23d8f6ff' stroke-width='18' stroke-linecap='round' opacity='0.88'/%3E%3Cpath d='M122 336c40-40 86-40 134 0s94 40 134 0' fill='none' stroke='%232c9ab8' stroke-width='20' stroke-linecap='round'/%3E%3C/svg%3E",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

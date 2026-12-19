@@ -1,0 +1,6 @@
+{
+  "name": "Ocean Display",
+  "description": "ウォーターライン艦船モデル展示用の真上90度・遠景スクロール海面シミュレーション",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,376 @@
+package com.example
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.os.Bundle
+import android.os.SystemClock
+import android.view.MotionEvent
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.ui.theme.MyApplicationTheme
+import kotlinx.coroutines.delay
+
+private val OceanDeepBg = Color(0xFF031326)
+private const val IDLE_AUTO_HIDE_MS = 5000L
+
+class MainActivity : ComponentActivity() {
+  private val panelTriggerCount = mutableLongStateOf(0L)
+  private val activityPulseMs = mutableLongStateOf(0L)
+  private var lastCloseMs = 0L
+  private var isImmersive = true
+
+  override fun onCreate(savedInstanceState: Bundle?) {
+    super.onCreate(savedInstanceState)
+    enableEdgeToEdge()
+    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    applySystemBars(true)
+
+    setContent {
+      MyApplicationTheme(darkTheme = true, dynamicColor = false) {
+        var fullscreenState by remember { mutableStateOf(true) }
+        OceanDisplayScreen(
+          externalRevealSignal = panelTriggerCount.longValue,
+          externalActivityMs = activityPulseMs.longValue,
+          isFullscreen = fullscreenState,
+          onToggleFullscreen = {
+            fullscreenState = !fullscreenState
+            isImmersive = fullscreenState
+            applySystemBars(fullscreenState)
+          },
+          onPanelExplicitlyClosed = { lastCloseMs = SystemClock.uptimeMillis() }
+        )
+      }
+    }
+  }
+
+  override fun dispatchGenericMotionEvent(ev: MotionEvent): Boolean {
+    when (ev.actionMasked) {
+      MotionEvent.ACTION_HOVER_MOVE,
+      MotionEvent.ACTION_HOVER_ENTER,
+      MotionEvent.ACTION_SCROLL,
+      MotionEvent.ACTION_MOVE -> {
+        val now = SystemClock.uptimeMillis()
+        if (now - lastCloseMs > 350L) {
+          activityPulseMs.longValue = now
+          panelTriggerCount.longValue = now
+        }
+      }
+    }
+    return super.dispatchGenericMotionEvent(ev)
+  }
+
+  override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+    val now = SystemClock.uptimeMillis()
+    when (ev.actionMasked) {
+      MotionEvent.ACTION_MOVE -> {
+        if (now - lastCloseMs > 350L) {
+          activityPulseMs.longValue = now
+          panelTriggerCount.longValue = now
+        }
+      }
+      MotionEvent.ACTION_DOWN -> activityPulseMs.longValue = now
+    }
+    return super.dispatchTouchEvent(ev)
+  }
+
+  override fun onWindowFocusChanged(hasFocus: Boolean) {
+    super.onWindowFocusChanged(hasFocus)
+    if (hasFocus && isImmersive) applySystemBars(true)
+  }
+
+  private fun applySystemBars(fullscreen: Boolean) {
+    val controller = WindowCompat.getInsetsController(window, window.decorView)
+    if (fullscreen) {
+      controller.systemBarsBehavior =
+        WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+      controller.hide(WindowInsetsCompat.Type.systemBars())
+    } else {
+      controller.show(WindowInsetsCompat.Type.systemBars())
+    }
+  }
+}
+
+@Composable
+fun OceanDisplayScreen(
+  externalRevealSignal: Long,
+  externalActivityMs: Long,
+  isFullscreen: Boolean,
+  onToggleFullscreen: () -> Unit,
+  onPanelExplicitlyClosed: () -> Unit
+) {
+  val context = LocalContext.current
+  val lifecycleOwner = LocalLifecycleOwner.current
+
+  var params by remember { mutableStateOf(OceanPrefs.load(context)) }
+  var activePresetKey by remember { mutableStateOf("deepOcean") }
+  var panelVisible by remember { mutableStateOf(false) }
+  var showHint by remember { mutableStateOf(true) }
+  var toastMessage by remember { mutableStateOf<String?>(null) }
+  var lastActivityMs by remember { mutableLongStateOf(0L) }
+  var idleProgress by remember { mutableFloatStateOf(1f) }
+
+  fun revealAndRefresh() {
+    lastActivityMs = SystemClock.uptimeMillis()
+    idleProgress = 1f
+    panelVisible = true
+    showHint = false
+  }
+
+  fun refreshIfVisible() {
+    if (panelVisible) {
+      lastActivityMs = SystemClock.uptimeMillis()
+      idleProgress = 1f
+    }
+  }
+
+  LaunchedEffect(externalRevealSignal) { if (externalRevealSignal > 0L) revealAndRefresh() }
+  LaunchedEffect(externalActivityMs) { if (externalActivityMs > 0L) refreshIfVisible() }
+  LaunchedEffect(toastMessage) {
+    if (toastMessage != null) {
+      delay(2000L)
+      toastMessage = null
+    }
+  }
+
+  val glView = remember(context) {
+    OceanGLSurfaceView(context).apply {
+      renderer.params = params
+      setOnHoverListener { _, ev ->
+        if (ev.actionMasked == MotionEvent.ACTION_HOVER_MOVE || ev.actionMasked == MotionEvent.ACTION_HOVER_ENTER) {
+          revealAndRefresh()
+        }
+        false
+      }
+      setOnGenericMotionListener { _, ev ->
+        if (ev.actionMasked == MotionEvent.ACTION_HOVER_MOVE ||
+          ev.actionMasked == MotionEvent.ACTION_HOVER_ENTER ||
+          ev.actionMasked == MotionEvent.ACTION_SCROLL
+        ) {
+          revealAndRefresh()
+        }
+        false
+      }
+    }
+  }
+
+  LaunchedEffect(params) {
+    glView.renderer.params = params
+    OceanPrefs.save(context, params)
+  }
+
+  LaunchedEffect(Unit) {
+    delay(3200L)
+    showHint = false
+  }
+
+  LaunchedEffect(panelVisible, lastActivityMs) {
+    if (!panelVisible) {
+      idleProgress = 1f
+      return@LaunchedEffect
+    }
+    while (true) {
+      val elapsed = SystemClock.uptimeMillis() - lastActivityMs
+      if (elapsed >= IDLE_AUTO_HIDE_MS) {
+        idleProgress = 0f
+        panelVisible = false
+        break
+      }
+      idleProgress = 1f - (elapsed.toFloat() / IDLE_AUTO_HIDE_MS.toFloat())
+      delay(40L)
+    }
+  }
+
+  DisposableEffect(lifecycleOwner, glView) {
+    val observer = LifecycleEventObserver { _, event ->
+      when (event) {
+        Lifecycle.Event.ON_RESUME -> glView.onResume()
+        Lifecycle.Event.ON_PAUSE -> glView.onPause()
+        else -> Unit
+      }
+    }
+    lifecycleOwner.lifecycle.addObserver(observer)
+    onDispose {
+      lifecycleOwner.lifecycle.removeObserver(observer)
+      glView.onPause()
+    }
+  }
+
+  Box(
+    modifier = Modifier
+      .fillMaxSize()
+      .background(OceanDeepBg)
+      .pointerInput(Unit) {
+        awaitPointerEventScope {
+          while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            when (event.type) {
+              PointerEventType.Enter, PointerEventType.Move -> revealAndRefresh()
+              PointerEventType.Press, PointerEventType.Scroll -> refreshIfVisible()
+              else -> Unit
+            }
+          }
+        }
+      }
+      .testTag("ocean_surface_root")
+  ) {
+    AndroidView(
+      factory = { glView },
+      modifier = Modifier
+        .fillMaxSize()
+        .pointerInput(Unit) {
+          detectTapGestures(
+            onTap = { if (!panelVisible) revealAndRefresh() else refreshIfVisible() },
+            onDoubleTap = {
+              if (panelVisible) {
+                onPanelExplicitlyClosed()
+                panelVisible = false
+              } else {
+                revealAndRefresh()
+              }
+            }
+          )
+        }
+        .testTag("ocean_gl_canvas")
+    )
+
+    AnimatedVisibility(
+      visible = showHint && !panelVisible,
+      enter = fadeIn(),
+      exit = fadeOut(),
+      modifier = Modifier
+        .align(Alignment.BottomCenter)
+        .windowInsetsPadding(WindowInsets.safeDrawing)
+        .padding(bottom = 24.dp, start = 16.dp, end = 16.dp)
+    ) {
+      Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = Color(0x9E04101E),
+        border = BorderStroke(1.dp, Color(0x36B2E2F8))
+      ) {
+        Text(
+          text = "マウス移動 / ダブルタップで設定表示（5秒無操作で自動非表示）",
+          color = Color(0xEAE4F4FE),
+          fontSize = 12.sp,
+          modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+        )
+      }
+    }
+
+    AnimatedVisibility(
+      visible = toastMessage != null,
+      enter = fadeIn(),
+      exit = fadeOut(),
+      modifier = Modifier
+        .align(Alignment.TopCenter)
+        .windowInsetsPadding(WindowInsets.safeDrawing)
+        .padding(top = 18.dp)
+    ) {
+      Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = Color(0xEA0E3042),
+        border = BorderStroke(1.dp, Color(0x884ECBE0))
+      ) {
+        Text(
+          text = toastMessage.orEmpty(),
+          color = Color(0xFFEEFAFF),
+          fontSize = 12.sp,
+          fontWeight = FontWeight.SemiBold,
+          modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+        )
+      }
+    }
+
+    AnimatedVisibility(
+      visible = panelVisible,
+      enter = fadeIn() + slideInHorizontally { it / 5 } + scaleIn(initialScale = 0.97f),
+      exit = fadeOut() + slideOutHorizontally { it / 5 } + scaleOut(targetScale = 0.97f),
+      modifier = Modifier
+        .align(Alignment.CenterEnd)
+        .windowInsetsPadding(WindowInsets.safeDrawing)
+        .padding(12.dp)
+    ) {
+      OceanSettingsPanel(
+        params = params,
+        activePresetKey = activePresetKey,
+        idleProgress = idleProgress,
+        isFullscreen = isFullscreen,
+        onParamsChange = { params = it },
+        onApplyPreset = { preset ->
+          activePresetKey = preset.key
+          params = preset.params.copy(guideEnabled = params.guideEnabled)
+          toastMessage = "プリセット適用: ${preset.label}"
+        },
+        onSave = {
+          OceanPrefs.save(context, params)
+          toastMessage = "現在の設定を保存しました"
+        },
+        onReset = {
+          activePresetKey = "deepOcean"
+          params = OceanParams()
+          OceanPrefs.save(context, params)
+          toastMessage = "デフォルト設定に戻しました"
+        },
+        onCopyJson = {
+          val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+          cb.setPrimaryClip(ClipData.newPlainText("Ocean Display Settings", OceanPrefs.toJson(params)))
+          toastMessage = "設定JSONをコピーしました"
+        },
+        onToggleFullscreen = onToggleFullscreen,
+        onClose = {
+          onPanelExplicitlyClosed()
+          panelVisible = false
+        },
+        onUserInteract = { refreshIfVisible() }
+      )
+    }
+  }
+}

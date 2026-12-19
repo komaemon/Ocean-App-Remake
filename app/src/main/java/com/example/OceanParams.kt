@@ -1,0 +1,329 @@
+package com.example
+
+import android.content.Context
+import org.json.JSONObject
+import java.util.Locale
+import kotlin.math.roundToInt
+
+data class OceanParams(
+  val guideEnabled: Boolean = false,
+  val scale: Float = 16.0f,
+  val waterDepth: Float = 6.5f,
+  val shallowColor: String = "#1B7C92",
+  val deepColor: String = "#051C36",
+  val seabedColor: String = "#163844",
+  val bigWaveHeight: Float = 1.05f,
+  val waveFine: Float = 1.00f,
+  val currentSpeed: Float = 0.20f,
+  val currentDir: Float = 180f,
+  val rippleNoise: Float = 0.85f,
+  val floatingFoam: Float = 0.65f,
+  val vAngle: Float = 19.5f,
+  val vMaxWidth: Float = 0.42f,
+  val vSatDist: Float = 0.55f,
+  val vThickness: Float = 0.042f,
+  val vDecay: Float = 1.35f,
+  val vNoise: Float = 0.65f,
+  val vIntensity: Float = 0.85f,
+  val propWidth: Float = 0.032f,
+  val propIntensity: Float = 0.90f,
+  val propNoise: Float = 0.72f,
+  val propDecay: Float = 1.10f,
+  val bowWidth: Float = 0.038f,
+  val bowNoise: Float = 0.62f,
+  val bowIntensity: Float = 0.95f,
+  val sideWidth: Float = 0.014f,
+  val sideNoise: Float = 0.68f,
+  val sideIntensity: Float = 0.78f,
+  val sunAzimuth: Float = 310f,
+  val sunElevation: Float = 39f,
+  val sunColor: String = "#FFF5E0",
+  val shipLength: Float = 0.46f,
+  val shipWidth: Float = 0.072f,
+  val shipHeading: Float = 0f,
+  val shipSpeed: Float = 0.75f
+)
+
+data class OceanPreset(
+  val key: String,
+  val label: String,
+  val params: OceanParams
+)
+
+val OCEAN_PRESETS = listOf(
+  OceanPreset(
+    key = "deepOcean",
+    label = "遠洋・深海",
+    params = OceanParams()
+  ),
+  OceanPreset(
+    key = "tropicalShallow",
+    label = "南国・浅瀬",
+    params = OceanParams(
+      scale = 14.0f,
+      waterDepth = 1.35f,
+      shallowColor = "#22C2C4",
+      deepColor = "#095F7C",
+      seabedColor = "#76B5A5",
+      bigWaveHeight = 0.62f,
+      waveFine = 1.20f,
+      currentSpeed = 0.12f,
+      currentDir = 145f,
+      rippleNoise = 1.10f,
+      floatingFoam = 0.42f,
+      vAngle = 18.0f,
+      vMaxWidth = 0.36f,
+      vSatDist = 0.48f,
+      vThickness = 0.034f,
+      vDecay = 1.05f,
+      vNoise = 0.68f,
+      vIntensity = 0.72f,
+      propWidth = 0.028f,
+      propIntensity = 0.82f,
+      propNoise = 0.75f,
+      propDecay = 0.88f,
+      bowWidth = 0.032f,
+      bowNoise = 0.58f,
+      bowIntensity = 0.80f,
+      sideWidth = 0.012f,
+      sideNoise = 0.66f,
+      sideIntensity = 0.68f,
+      sunAzimuth = 225f,
+      sunElevation = 56f,
+      sunColor = "#FFFBF0",
+      shipLength = 0.46f,
+      shipWidth = 0.072f,
+      shipHeading = 0f,
+      shipSpeed = 0.55f
+    )
+  ),
+  OceanPreset(
+    key = "stormyNorth",
+    label = "荒海・北海",
+    params = OceanParams(
+      scale = 18.0f,
+      waterDepth = 8.5f,
+      shallowColor = "#36586B",
+      deepColor = "#0C1824",
+      seabedColor = "#1A2730",
+      bigWaveHeight = 1.65f,
+      waveFine = 0.90f,
+      currentSpeed = 0.45f,
+      currentDir = 205f,
+      rippleNoise = 1.25f,
+      floatingFoam = 1.35f,
+      vAngle = 21.0f,
+      vMaxWidth = 0.46f,
+      vSatDist = 0.52f,
+      vThickness = 0.056f,
+      vDecay = 1.15f,
+      vNoise = 0.80f,
+      vIntensity = 0.92f,
+      propWidth = 0.038f,
+      propIntensity = 1.00f,
+      propNoise = 0.82f,
+      propDecay = 0.95f,
+      bowWidth = 0.052f,
+      bowNoise = 0.72f,
+      bowIntensity = 1.15f,
+      sideWidth = 0.020f,
+      sideNoise = 0.78f,
+      sideIntensity = 0.92f,
+      sunAzimuth = 335f,
+      sunElevation = 28f,
+      sunColor = "#D8E6F5",
+      shipLength = 0.46f,
+      shipWidth = 0.072f,
+      shipHeading = 0f,
+      shipSpeed = 0.90f
+    )
+  ),
+  OceanPreset(
+    key = "sunsetCruise",
+    label = "夕景・黄金海",
+    params = OceanParams(
+      scale = 16.0f,
+      waterDepth = 6.0f,
+      shallowColor = "#2B5F74",
+      deepColor = "#071429",
+      seabedColor = "#1E3040",
+      bigWaveHeight = 0.95f,
+      waveFine = 1.05f,
+      currentSpeed = 0.18f,
+      currentDir = 180f,
+      rippleNoise = 0.92f,
+      floatingFoam = 0.58f,
+      vAngle = 19.0f,
+      vMaxWidth = 0.40f,
+      vSatDist = 0.56f,
+      vThickness = 0.040f,
+      vDecay = 1.40f,
+      vNoise = 0.62f,
+      vIntensity = 0.82f,
+      propWidth = 0.030f,
+      propIntensity = 0.86f,
+      propNoise = 0.70f,
+      propDecay = 1.18f,
+      bowWidth = 0.036f,
+      bowNoise = 0.60f,
+      bowIntensity = 0.90f,
+      sideWidth = 0.013f,
+      sideNoise = 0.65f,
+      sideIntensity = 0.74f,
+      sunAzimuth = 285f,
+      sunElevation = 16f,
+      sunColor = "#FFAA64",
+      shipLength = 0.46f,
+      shipWidth = 0.072f,
+      shipHeading = 0f,
+      shipSpeed = 0.70f
+    )
+  )
+)
+
+object OceanPrefs {
+  private const val PREFS_NAME = "ocean_wake_app_v3"
+
+  fun normalizeHex(input: String, fallback: String): String {
+    val clean = input.trim().removePrefix("#")
+    return if (clean.length == 6 && clean.all { it.isDigit() || it.lowercaseChar() in 'a'..'f' }) {
+      "#${clean.uppercase(Locale.US)}"
+    } else {
+      fallback
+    }
+  }
+
+  fun hexToFloatTriple(hex: String): FloatArray {
+    val clean = normalizeHex(hex, "#000000").drop(1)
+    return floatArrayOf(
+      clean.substring(0, 2).toInt(16) / 255f,
+      clean.substring(2, 4).toInt(16) / 255f,
+      clean.substring(4, 6).toInt(16) / 255f
+    )
+  }
+
+  fun load(context: Context): OceanParams {
+    val p = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    val d = OceanParams()
+    return OceanParams(
+      guideEnabled = p.getBoolean("guideEnabled", d.guideEnabled),
+      scale = p.getFloat("scale", d.scale).coerceIn(4f, 42f),
+      waterDepth = p.getFloat("waterDepth", d.waterDepth).coerceIn(0.2f, 12f),
+      shallowColor = normalizeHex(p.getString("shallowColor", d.shallowColor) ?: d.shallowColor, d.shallowColor),
+      deepColor = normalizeHex(p.getString("deepColor", d.deepColor) ?: d.deepColor, d.deepColor),
+      seabedColor = normalizeHex(p.getString("seabedColor", d.seabedColor) ?: d.seabedColor, d.seabedColor),
+      bigWaveHeight = p.getFloat("bigWaveHeight", d.bigWaveHeight).coerceIn(0f, 2.5f),
+      waveFine = p.getFloat("waveFine", d.waveFine).coerceIn(0.3f, 2.5f),
+      currentSpeed = p.getFloat("currentSpeed", d.currentSpeed).coerceIn(0f, 2.5f),
+      currentDir = p.getFloat("currentDir", d.currentDir).coerceIn(0f, 360f),
+      rippleNoise = p.getFloat("rippleNoise", d.rippleNoise).coerceIn(0f, 2.5f),
+      floatingFoam = p.getFloat("floatingFoam", d.floatingFoam).coerceIn(0f, 2f),
+      vAngle = p.getFloat("vAngle", d.vAngle).coerceIn(5f, 45f),
+      vMaxWidth = p.getFloat("vMaxWidth", d.vMaxWidth).coerceIn(0.05f, 0.90f),
+      vSatDist = p.getFloat("vSatDist", d.vSatDist).coerceIn(0.10f, 1.50f),
+      vThickness = p.getFloat("vThickness", d.vThickness).coerceIn(0.008f, 0.14f),
+      vDecay = p.getFloat("vDecay", d.vDecay).coerceIn(0.15f, 3f),
+      vNoise = p.getFloat("vNoise", d.vNoise).coerceIn(0f, 1f),
+      vIntensity = p.getFloat("vIntensity", d.vIntensity).coerceIn(0f, 2f),
+      propWidth = p.getFloat("propWidth", d.propWidth).coerceIn(0.006f, 0.14f),
+      propIntensity = p.getFloat("propIntensity", d.propIntensity).coerceIn(0f, 2f),
+      propNoise = p.getFloat("propNoise", d.propNoise).coerceIn(0f, 1f),
+      propDecay = p.getFloat("propDecay", d.propDecay).coerceIn(0.10f, 3f),
+      bowWidth = p.getFloat("bowWidth", d.bowWidth).coerceIn(0.010f, 0.14f),
+      bowNoise = p.getFloat("bowNoise", d.bowNoise).coerceIn(0f, 1f),
+      bowIntensity = p.getFloat("bowIntensity", d.bowIntensity).coerceIn(0f, 2f),
+      sideWidth = p.getFloat("sideWidth", d.sideWidth).coerceIn(0.004f, 0.06f),
+      sideNoise = p.getFloat("sideNoise", d.sideNoise).coerceIn(0f, 1f),
+      sideIntensity = p.getFloat("sideIntensity", d.sideIntensity).coerceIn(0f, 2f),
+      sunAzimuth = p.getFloat("sunAzimuth", d.sunAzimuth).coerceIn(0f, 360f),
+      sunElevation = p.getFloat("sunElevation", d.sunElevation).coerceIn(5f, 85f),
+      sunColor = normalizeHex(p.getString("sunColor", d.sunColor) ?: d.sunColor, d.sunColor),
+      shipLength = p.getFloat("shipLength", d.shipLength).coerceIn(0.10f, 1.20f),
+      shipWidth = p.getFloat("shipWidth", d.shipWidth).coerceIn(0.02f, 0.30f),
+      shipHeading = p.getFloat("shipHeading", d.shipHeading).coerceIn(0f, 360f),
+      shipSpeed = p.getFloat("shipSpeed", d.shipSpeed).coerceIn(0f, 3f)
+    )
+  }
+
+  fun save(context: Context, params: OceanParams) {
+    context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+      .putBoolean("guideEnabled", params.guideEnabled)
+      .putFloat("scale", params.scale)
+      .putFloat("waterDepth", params.waterDepth)
+      .putString("shallowColor", params.shallowColor)
+      .putString("deepColor", params.deepColor)
+      .putString("seabedColor", params.seabedColor)
+      .putFloat("bigWaveHeight", params.bigWaveHeight)
+      .putFloat("waveFine", params.waveFine)
+      .putFloat("currentSpeed", params.currentSpeed)
+      .putFloat("currentDir", params.currentDir)
+      .putFloat("rippleNoise", params.rippleNoise)
+      .putFloat("floatingFoam", params.floatingFoam)
+      .putFloat("vAngle", params.vAngle)
+      .putFloat("vMaxWidth", params.vMaxWidth)
+      .putFloat("vSatDist", params.vSatDist)
+      .putFloat("vThickness", params.vThickness)
+      .putFloat("vDecay", params.vDecay)
+      .putFloat("vNoise", params.vNoise)
+      .putFloat("vIntensity", params.vIntensity)
+      .putFloat("propWidth", params.propWidth)
+      .putFloat("propIntensity", params.propIntensity)
+      .putFloat("propNoise", params.propNoise)
+      .putFloat("propDecay", params.propDecay)
+      .putFloat("bowWidth", params.bowWidth)
+      .putFloat("bowNoise", params.bowNoise)
+      .putFloat("bowIntensity", params.bowIntensity)
+      .putFloat("sideWidth", params.sideWidth)
+      .putFloat("sideNoise", params.sideNoise)
+      .putFloat("sideIntensity", params.sideIntensity)
+      .putFloat("sunAzimuth", params.sunAzimuth)
+      .putFloat("sunElevation", params.sunElevation)
+      .putString("sunColor", params.sunColor)
+      .putFloat("shipLength", params.shipLength)
+      .putFloat("shipWidth", params.shipWidth)
+      .putFloat("shipHeading", params.shipHeading)
+      .putFloat("shipSpeed", params.shipSpeed)
+      .apply()
+  }
+
+  fun toJson(params: OceanParams): String {
+    return JSONObject().apply {
+      put("guideEnabled", params.guideEnabled)
+      put("scale", params.scale.toDouble())
+      put("waterDepth", params.waterDepth.toDouble())
+      put("shallowColor", params.shallowColor)
+      put("deepColor", params.deepColor)
+      put("seabedColor", params.seabedColor)
+      put("bigWaveHeight", params.bigWaveHeight.toDouble())
+      put("waveFine", params.waveFine.toDouble())
+      put("currentSpeed", params.currentSpeed.toDouble())
+      put("currentDir", params.currentDir.roundToInt())
+      put("rippleNoise", params.rippleNoise.toDouble())
+      put("floatingFoam", params.floatingFoam.toDouble())
+      put("vAngle", params.vAngle.toDouble())
+      put("vMaxWidth", params.vMaxWidth.toDouble())
+      put("vSatDist", params.vSatDist.toDouble())
+      put("vThickness", params.vThickness.toDouble())
+      put("vDecay", params.vDecay.toDouble())
+      put("vNoise", params.vNoise.toDouble())
+      put("vIntensity", params.vIntensity.toDouble())
+      put("propWidth", params.propWidth.toDouble())
+      put("propIntensity", params.propIntensity.toDouble())
+      put("propNoise", params.propNoise.toDouble())
+      put("propDecay", params.propDecay.toDouble())
+      put("bowWidth", params.bowWidth.toDouble())
+      put("bowNoise", params.bowNoise.toDouble())
+      put("bowIntensity", params.bowIntensity.toDouble())
+      put("sideWidth", params.sideWidth.toDouble())
+      put("sideNoise", params.sideNoise.toDouble())
+      put("sideIntensity", params.sideIntensity.toDouble())
+      put("sunAzimuth", params.sunAzimuth.roundToInt())
+      put("sunElevation", params.sunElevation.roundToInt())
+      put("sunColor", params.sunColor)
+      put("shipLength", params.shipLength.toDouble())
+      put("shipWidth", params.shipWidth.toDouble())
+      put("shipHeading", params.shipHeading.roundToInt())
+      put("shipSpeed", params.shipSpeed.toDouble())
+    }.toString(2)
+  }
+}
