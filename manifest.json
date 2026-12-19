@@ -1,7 +1,7 @@
 {
   "name": "Ocean Display — 航跡・海面シミュレーター",
   "short_name": "Ocean Display",
-  "version": "1.1",
+  "version": "1.2",
   "description": "ウォーターライン艦船モデル展示用・真上90度俯瞰のスクロール海面＋4種航跡シミュレーション",
   "start_url": "./",
   "scope": "./",
