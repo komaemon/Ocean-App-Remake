@@ -111,7 +111,9 @@ fun OceanSettingsPanel(
   var yBow by remember { mutableIntStateOf(0) }
   var ySide by remember { mutableIntStateOf(0) }
   var yLight by remember { mutableIntStateOf(0) }
+  var yOptics by remember { mutableIntStateOf(0) }
   var yShip by remember { mutableIntStateOf(0) }
+  var opticsExpanded by remember { mutableStateOf(false) }
 
   Surface(
     shape = RoundedCornerShape(22.dp),
@@ -257,6 +259,7 @@ fun OceanSettingsPanel(
           "船首" to yBow,
           "側面" to ySide,
           "光" to yLight,
+          "光学" to yOptics,
           "船" to yShip
         )
         navItems.forEach { (label, targetY) ->
@@ -378,6 +381,52 @@ fun OceanSettingsPanel(
           HexColorChip("太陽光の色", params.sunColor, Modifier.fillMaxWidth().padding(bottom = 6.dp), "sun") { onUserInteract(); onParamsChange(params.copy(sunColor = it)) }
           DualRow("方位角", params.sunAzimuth, 0f..360f, 0, "°", "sun_azimuth") { onUserInteract(); onParamsChange(params.copy(sunAzimuth = it)) }
           DualRow("仰角", params.sunElevation, 5f..85f, 0, "°", "sun_elevation") { onUserInteract(); onParamsChange(params.copy(sunElevation = it)) }
+        }
+
+        // Collapsible Advanced Optics & Wave Layers
+        Surface(
+          shape = RoundedCornerShape(14.dp),
+          color = SectionGlassBg,
+          border = BorderStroke(1.dp, SectionBorder),
+          modifier = Modifier
+            .fillMaxWidth()
+            .onGloballyPositioned { yOptics = it.positionInParent().y.roundToInt() }
+        ) {
+          Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .minimumInteractiveComponentSize()
+                .clip(RoundedCornerShape(8.dp))
+                .clickable(role = Role.Button) {
+                  onUserInteract()
+                  opticsExpanded = !opticsExpanded
+                }
+                .padding(vertical = 4.dp)
+                .testTag("toggle_optics_section"),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              Text(text = "追加光学・波レイヤー", color = AccentCyan, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+              Text(
+                text = if (opticsExpanded) "格納 ▴" else "展開 ▾",
+                color = TextSecondary,
+                fontSize = 10.5.sp,
+                fontFamily = FontFamily.Monospace
+              )
+            }
+            if (opticsExpanded) {
+              HorizontalDivider(color = Color(0x18A8DEF8), modifier = Modifier.padding(vertical = 5.dp))
+              DualRow("SSS強度（波頭透過光）", params.sssIntensity, 0f..2.5f, 2, testTag = "sss_intensity") { onUserInteract(); onParamsChange(params.copy(sssIntensity = it)) }
+              DualRow("スペキュラー強さ", params.specStrength, 0f..2.5f, 2, testTag = "spec_strength") { onUserInteract(); onParamsChange(params.copy(specStrength = it)) }
+              DualRow("スペキュラー鋭さ", params.specSharpness, 0.3f..2.5f, 2, testTag = "spec_sharpness") { onUserInteract(); onParamsChange(params.copy(specSharpness = it)) }
+              DualRow("フレネル反射率", params.fresnelAmount, 0f..2f, 2, testTag = "fresnel_amount") { onUserInteract(); onParamsChange(params.copy(fresnelAmount = it)) }
+              DualRow("谷間AO（影の深さ）", params.troughAO, 0f..2f, 2, testTag = "trough_ao") { onUserInteract(); onParamsChange(params.copy(troughAO = it)) }
+              DualRow("マイクロさざ波量", params.capillaryAmount, 0f..2.5f, 2, testTag = "capillary_amount") { onUserInteract(); onParamsChange(params.copy(capillaryAmount = it)) }
+              DualRow("マクロ色ムラ量", params.macroVarAmount, 0f..2f, 2, testTag = "macro_var_amount") { onUserInteract(); onParamsChange(params.copy(macroVarAmount = it)) }
+              DualRow("露光量（明るさ）", params.exposure, 0.4f..2.2f, 2, testTag = "exposure") { onUserInteract(); onParamsChange(params.copy(exposure = it)) }
+            }
+          }
         }
 
         // Ship / Plastic Model Settings

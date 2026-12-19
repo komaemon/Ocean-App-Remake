@@ -42,7 +42,15 @@ data class OceanParams(
   val shipHeading: Float = 0f,
   val shipSpeed: Float = 0.75f,
   val shipOffsetX: Float = 0f,
-  val shipOffsetY: Float = 0f
+  val shipOffsetY: Float = 0f,
+  val sssIntensity: Float = 1.00f,
+  val specStrength: Float = 1.00f,
+  val specSharpness: Float = 1.00f,
+  val fresnelAmount: Float = 1.00f,
+  val troughAO: Float = 1.00f,
+  val capillaryAmount: Float = 1.00f,
+  val macroVarAmount: Float = 1.00f,
+  val exposure: Float = 1.00f
 )
 
 data class OceanPreset(
@@ -94,7 +102,15 @@ val OCEAN_PRESETS = listOf(
       shipLength = 0.46f,
       shipWidth = 0.072f,
       shipHeading = 0f,
-      shipSpeed = 0.55f
+      shipSpeed = 0.55f,
+      sssIntensity = 1.45f,
+      specStrength = 1.15f,
+      specSharpness = 1.25f,
+      fresnelAmount = 0.85f,
+      troughAO = 0.75f,
+      capillaryAmount = 1.10f,
+      macroVarAmount = 1.20f,
+      exposure = 1.12f
     )
   ),
   OceanPreset(
@@ -134,7 +150,15 @@ val OCEAN_PRESETS = listOf(
       shipLength = 0.46f,
       shipWidth = 0.072f,
       shipHeading = 0f,
-      shipSpeed = 0.90f
+      shipSpeed = 0.90f,
+      sssIntensity = 0.65f,
+      specStrength = 0.80f,
+      specSharpness = 0.78f,
+      fresnelAmount = 1.25f,
+      troughAO = 1.35f,
+      capillaryAmount = 1.35f,
+      macroVarAmount = 1.15f,
+      exposure = 0.92f
     )
   ),
   OceanPreset(
@@ -174,7 +198,15 @@ val OCEAN_PRESETS = listOf(
       shipLength = 0.46f,
       shipWidth = 0.072f,
       shipHeading = 0f,
-      shipSpeed = 0.70f
+      shipSpeed = 0.70f,
+      sssIntensity = 1.25f,
+      specStrength = 1.45f,
+      specSharpness = 1.15f,
+      fresnelAmount = 1.20f,
+      troughAO = 1.15f,
+      capillaryAmount = 0.95f,
+      macroVarAmount = 1.05f,
+      exposure = 1.05f
     )
   )
 )
@@ -240,7 +272,15 @@ object OceanPrefs {
       shipHeading = p.getFloat("shipHeading", d.shipHeading).coerceIn(-180f, 180f),
       shipSpeed = p.getFloat("shipSpeed", d.shipSpeed).coerceIn(0f, 3f),
       shipOffsetX = p.getFloat("shipOffsetX", d.shipOffsetX).coerceIn(-1.5f, 1.5f),
-      shipOffsetY = p.getFloat("shipOffsetY", d.shipOffsetY).coerceIn(-1.5f, 1.5f)
+      shipOffsetY = p.getFloat("shipOffsetY", d.shipOffsetY).coerceIn(-1.5f, 1.5f),
+      sssIntensity = p.getFloat("sssIntensity", d.sssIntensity).coerceIn(0f, 2.5f),
+      specStrength = p.getFloat("specStrength", d.specStrength).coerceIn(0f, 2.5f),
+      specSharpness = p.getFloat("specSharpness", d.specSharpness).coerceIn(0.3f, 2.5f),
+      fresnelAmount = p.getFloat("fresnelAmount", d.fresnelAmount).coerceIn(0f, 2f),
+      troughAO = p.getFloat("troughAO", d.troughAO).coerceIn(0f, 2f),
+      capillaryAmount = p.getFloat("capillaryAmount", d.capillaryAmount).coerceIn(0f, 2.5f),
+      macroVarAmount = p.getFloat("macroVarAmount", d.macroVarAmount).coerceIn(0f, 2f),
+      exposure = p.getFloat("exposure", d.exposure).coerceIn(0.4f, 2.2f)
     )
   }
 
@@ -283,6 +323,14 @@ object OceanPrefs {
       .putFloat("shipSpeed", params.shipSpeed)
       .putFloat("shipOffsetX", params.shipOffsetX)
       .putFloat("shipOffsetY", params.shipOffsetY)
+      .putFloat("sssIntensity", params.sssIntensity)
+      .putFloat("specStrength", params.specStrength)
+      .putFloat("specSharpness", params.specSharpness)
+      .putFloat("fresnelAmount", params.fresnelAmount)
+      .putFloat("troughAO", params.troughAO)
+      .putFloat("capillaryAmount", params.capillaryAmount)
+      .putFloat("macroVarAmount", params.macroVarAmount)
+      .putFloat("exposure", params.exposure)
       .apply()
   }
 
@@ -325,6 +373,14 @@ object OceanPrefs {
       put("shipSpeed", params.shipSpeed.toDouble())
       put("shipOffsetX", params.shipOffsetX.toDouble())
       put("shipOffsetY", params.shipOffsetY.toDouble())
+      put("sssIntensity", params.sssIntensity.toDouble())
+      put("specStrength", params.specStrength.toDouble())
+      put("specSharpness", params.specSharpness.toDouble())
+      put("fresnelAmount", params.fresnelAmount.toDouble())
+      put("troughAO", params.troughAO.toDouble())
+      put("capillaryAmount", params.capillaryAmount.toDouble())
+      put("macroVarAmount", params.macroVarAmount.toDouble())
+      put("exposure", params.exposure.toDouble())
     }.toString(2)
   }
 }

@@ -465,6 +465,30 @@
     }
     .pos-reset-btn:hover { background: rgba(78, 203, 224, 0.24); border-color: var(--accent); }
 
+    .collapsible-toggle {
+      appearance: none;
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 4px 2px;
+      margin: 0;
+      border: none;
+      border-radius: 8px;
+      background: transparent;
+      cursor: pointer;
+      color: inherit;
+      text-align: left;
+    }
+    .collapsible-toggle:hover { background: rgba(255, 255, 255, 0.05); }
+    .collapsible-body {
+      margin-top: 7px;
+      padding-top: 7px;
+      border-top: 1px solid rgba(178, 224, 248, 0.14);
+    }
+    .collapsible-body[hidden] { display: none; }
+
     #webgl-error {
       display: none;
       position: fixed;
@@ -519,6 +543,7 @@
       <button type="button" class="nav-pill" data-scroll="sec-bow">船首</button>
       <button type="button" class="nav-pill" data-scroll="sec-side">側面</button>
       <button type="button" class="nav-pill" data-scroll="sec-light">光</button>
+      <button type="button" class="nav-pill" data-scroll="sec-optics">光学</button>
       <button type="button" class="nav-pill" data-scroll="sec-ship">船</button>
     </nav>
 
@@ -623,6 +648,17 @@
         <div id="mount-light"></div>
       </section>
 
+      <!-- 7.5 Collapsible Advanced Optics & Wave Layers -->
+      <section class="section-card" id="sec-optics">
+        <button id="btn-toggle-optics" class="collapsible-toggle" type="button" aria-expanded="false" aria-controls="optics-body">
+          <span class="section-title">追加光学・波レイヤー</span>
+          <span class="section-badge" id="optics-toggle-badge">展開 ▾</span>
+        </button>
+        <div id="optics-body" class="collapsible-body" hidden>
+          <div id="mount-optics"></div>
+        </div>
+      </section>
+
       <!-- 8. Ship / Plastic Model Settings -->
       <section class="section-card" id="sec-ship">
         <div class="section-header">
@@ -702,6 +738,8 @@
     uniform vec4  uPropBow;       // x=propIntensity, y=propNoise, z=propDecay, w=bowWidth
     uniform vec4  uBowSide;       // x=bowNoise, y=bowIntensity, z=sideWidth, w=sideNoise
     uniform float uSideIntensity;
+    uniform vec4  uOptics1;       // x=sssIntensity, y=specStrength, z=specSharpness, w=fresnelAmount
+    uniform vec4  uOptics2;       // x=troughAO, y=capillaryAmount, z=macroVarAmount, w=exposure
 
     // Irrational-like rotation matrices to suppress periodic tiling
     const mat2 ROT_1 = mat2( 0.84147, -0.54030,  0.54030,  0.84147);
@@ -709,6 +747,8 @@
     const mat2 ROT_3 = mat2(-0.73737,  0.67549, -0.67549, -0.73737);
     const mat2 ROT_4 = mat2( 0.36236, -0.93204,  0.93204,  0.36236);
     const mat2 ROT_5 = mat2(-0.91113, -0.41212,  0.41212, -0.91113);
+    const mat2 ROT_CROSS_P = mat2( 0.74314, -0.66913,  0.66913,  0.74314);
+    const mat2 ROT_CROSS_N = mat2( 0.66913,  0.74314, -0.74314,  0.66913);
 
     float hash21(vec2 p) {
       p = fract(p * vec2(123.34, 456.21));
@@ -765,6 +805,14 @@
                   smoothstep(0.22, 0.82, m2 * 0.60 + m1 * 0.40));
     }
 
+    float computeCurrentStreaks(vec2 worldPos, vec2 shipFwd, vec2 shipRight, float t) {
+      vec2 fp = vec2(dot(worldPos, shipRight), dot(worldPos, shipFwd));
+      float warpX = vnoise(fp * 0.22 + vec2(0.0, t * 0.015)) * 1.4;
+      float s1 = vnoise(vec2(fp.x * 0.92 + warpX, fp.y * 0.16 + t * 0.025));
+      float s2 = vnoise(vec2(fp.x * 2.15 - warpX * 0.65, fp.y * 0.28 - t * 0.018));
+      return smoothstep(0.28, 0.78, s1 * 0.62 + s2 * 0.38);
+    }
+
     float oceanHeight(vec2 p, float t, float windEnergy) {
       float fine = max(0.25, uWave.y);
       float ripAmt = uWave.z;
@@ -776,11 +824,21 @@
       ) - 0.5;
       vec2 wp = sp + warp * 0.52;
 
+      vec2 sA = ROT_1 * (wp * 0.23); sA.x *= 0.48; sA.y *= 1.45;
+      float longSwellA = sin(sA.y * 2.15 + t * 0.16 + vnoise(sA * 0.55) * 1.8) * 0.5 + 0.5;
+      vec2 sB = ROT_4 * (wp * 0.19); sB.x *= 0.62; sB.y *= 1.28;
+      float longSwellB = ridgeNoise(sB * 0.85 + vec2(t * 0.09, -t * 0.14));
+
       vec2 p1 = ROT_1 * wp; p1.x *= 0.56; p1.y *= 1.38;
       float w1 = ridgeNoise(p1 * 0.66 + vec2(0.0, t * 0.28));
 
       vec2 p2 = ROT_2 * wp; p2.x *= 0.64; p2.y *= 1.24;
       float w2 = ridgeNoise(p2 * 1.11 + vec2(-t * 0.21, t * 0.34));
+
+      vec2 pc1 = ROT_CROSS_P * (ROT_1 * wp); pc1.x *= 0.68; pc1.y *= 1.32;
+      float cc1 = ridgeNoise(pc1 * 1.62 + vec2(t * 0.36, -t * 0.29));
+      vec2 pc2 = ROT_CROSS_N * (ROT_1 * wp); pc2.x *= 0.72; pc2.y *= 1.26;
+      float cc2 = ridgeNoise(pc2 * 2.48 + vec2(-t * 0.41, t * 0.33));
 
       vec2 p3 = ROT_3 * wp; p3.x *= 0.78;
       float w3 = ridgeNoise(p3 * 2.17 + vec2(t * 0.48, -t * 0.26));
@@ -791,17 +849,27 @@
       vec2 p5 = ROT_5 * sp;
       float w5 = vnoise(p5 * 7.20 + vec2(t * 0.86, t * 0.54));
 
-      float swellH = (w1 * 0.62 + w2 * 0.38) * (0.58 * uWave.x);
-      float chopH  = (w3 * 0.60 + w4 * 0.40) * (0.28 * mix(0.75, 1.18, windEnergy) * mix(0.35, 1.0, clamp(uWave.x, 0.0, 1.5)));
-      float ripH   = w5 * (0.14 * ripAmt * mix(0.80, 1.20, windEnergy));
-      return swellH + chopH + ripH;
+      float longSwellH = (longSwellA * 0.55 + longSwellB * 0.45) * (0.34 * uWave.x);
+      float swellH     = (w1 * 0.62 + w2 * 0.38) * (0.52 * uWave.x);
+      float crossChopH = (cc1 * 0.56 + cc2 * 0.44) * (0.24 * mix(0.68, 1.24, windEnergy) * mix(0.32, 1.0, clamp(uWave.x, 0.0, 1.5)));
+      float chopH      = (w3 * 0.60 + w4 * 0.40) * (0.24 * mix(0.75, 1.18, windEnergy) * mix(0.35, 1.0, clamp(uWave.x, 0.0, 1.5)));
+      float ripH       = w5 * (0.14 * ripAmt * mix(0.80, 1.20, windEnergy));
+      return longSwellH + swellH + crossChopH + chopH + ripH;
     }
 
-    vec2 microCapillarySlope(vec2 p, float t) {
+    vec2 microCapillarySlope(vec2 p, float t, float scale) {
       float fine = max(0.25, uWave.y);
-      vec3 g1 = vnoiseGrad(ROT_3 * (p * fine * 11.8) + vec2(t * 1.05, -t * 0.72));
-      vec3 g2 = vnoiseGrad(ROT_5 * (p * fine * 22.9) + vec2(-t * 1.42, t * 0.94));
-      return (-(g1.yz * ROT_3) * 0.062 - (g2.yz * ROT_5) * 0.038) * uWave.z;
+      float capAmt = uOptics2.y;
+      float nyq1 = 1.0 - smoothstep(26.0, 56.0, scale * fine);
+      float nyq2 = 1.0 - smoothstep(16.0, 40.0, scale * fine);
+      float nyq3 = 1.0 - smoothstep(10.0, 26.0, scale * fine);
+      vec3 g1 = vnoiseGrad(ROT_3 * (p * fine * 10.6) + vec2(t * 0.98, -t * 0.68));
+      vec3 g2 = vnoiseGrad(ROT_5 * (p * fine * 21.4) + vec2(-t * 1.38, t * 0.92));
+      vec3 g3 = vnoiseGrad(ROT_2 * (p * fine * 36.7) + vec2(t * 1.74, t * 1.21));
+      vec2 slope = (-(g1.yz * ROT_3) * (0.060 * (0.45 + 0.55 * nyq1))
+                   -(g2.yz * ROT_5) * (0.042 * (0.25 + 0.75 * nyq2))
+                   -(g3.yz * ROT_2) * (0.026 * nyq3));
+      return slope * uWave.z * capAmt;
     }
 
     float computeLacePattern(vec2 p, float t) {
@@ -866,6 +934,19 @@
         float d2 = absX - armX * 0.72;
         float crest2 = exp(-(d2 * d2) / max(0.000015, effThick * effThick * 0.30));
         h += crest2 * fade * vInt * flowDrive * 0.0075;
+
+        // Outer radiating ripples expanding beyond the V-wake arm (locked 1:1 to qBow)
+        float dOut = max(0.0, absX - armX);
+        float outerEnv = exp(-dOut * 11.5) * smoothstep(0.0, 0.05, dOut + 0.008) * exp(-pS / (decayD * 1.15)) * smoothstep(-0.01, 0.04, sBow);
+        float outerRip = sin((dOut * 92.0 - qBow * 38.0) + absX * 8.0) * 0.65 + sin(dOut * 148.0 - qBow * 58.0) * 0.35;
+        h += outerRip * outerEnv * vInt * flowDrive * 0.0062;
+
+        // Inner transverse & curved interference ripples inside the V-wake (locked 1:1 to qBow)
+        float inRatio = clamp(absX / max(0.01, armX), 0.0, 1.2);
+        float innerEnv = (1.0 - smoothstep(0.88, 1.06, inRatio)) * smoothstep(0.02, 0.16, pS) * exp(-pS / (decayD * 1.05));
+        float innerPhase = (qBow * 44.0) - sqrt(pS * pS + absX * absX * 1.35) * 26.0;
+        float innerRip = sin(innerPhase) * 0.62 + sin(qBow * 66.0 + absX * 32.0) * 0.38;
+        h += innerRip * innerEnv * vInt * flowDrive * 0.0052;
       }
 
       // 2. Prop wash turbulent trough & churn ripples
@@ -1109,11 +1190,21 @@
       vec2 shipRel   = centered - uShipPos;
       vec2 shipCoord = vec2(dot(shipRel, shipRight), dot(shipRel, shipFwd));
 
+      float sssStr = uOptics1.x;
+      float specStr = uOptics1.y;
+      float specShp = uOptics1.z;
+      float fresnelAmt = uOptics1.w;
+      float aoAmt = uOptics2.x;
+      float macroAmt = uOptics2.z;
+      float exposure = uOptics2.w;
+
       // World sampling position locked to ocean scroll (in screen-units * scale)
       vec2 worldPos = (centered + uScrolls.xy) * scale;
       vec2 macro = macroVariation(worldPos, t);
-      float macroTint = macro.x;
-      float windEnergy = macro.y;
+      float streak = computeCurrentStreaks(worldPos, shipFwd, shipRight, t);
+      float macroTint = mix(0.5, clamp(macro.x * 0.78 + streak * 0.22, 0.0, 1.0), clamp(macroAmt, 0.0, 2.0));
+      float windEnergy = mix(0.5, macro.y, clamp(macroAmt * 0.85, 0.0, 1.5));
+      float slickCalm = smoothstep(0.55, 0.90, streak) * clamp(macroAmt, 0.0, 1.5);
 
       // Single flow source drives wake intensity & aft tail extension (weakens to 0 when stopped!)
       float advAft = uScrolls.z;
@@ -1136,8 +1227,8 @@
       vec2 wakeSlopeLocal = vec2(wh - whx, wh - why) / wEps;
       vec2 wakeSlopeWorld = (shipRight * wakeSlopeLocal.x + shipFwd * wakeSlopeLocal.y) * 1.45;
 
-      vec2 microSlope = microCapillarySlope(worldPos, t);
-      float reliefScale = mix(0.29, 0.44, windEnergy);
+      vec2 microSlope = microCapillarySlope(worldPos, t, scale);
+      float reliefScale = mix(0.29, 0.44, windEnergy) * (1.0 - slickCalm * 0.14);
       vec3 N = normalize(vec3((oceanSlope + microSlope) * reliefScale + wakeSlopeWorld, 1.0));
 
       vec3 V = vec3(0.0, 0.0, 1.0);
@@ -1149,7 +1240,7 @@
       float slopeMag = length(oceanSlope);
 
       // Height normalization for depth/color blending (ocean + wake ridge elevation)
-      float denom = max(0.32, uWave.x * 0.65 + uWave.z * 0.25 + 0.12);
+      float denom = max(0.36, uWave.x * 0.92 + uWave.z * 0.25 + 0.14);
       float heightNorm = clamp((h + wh * 16.0) / denom, 0.0, 1.28);
 
       // Gate wake foam by ocean height/slope so wave troughs stay dark and crests sparkle
@@ -1167,10 +1258,19 @@
       float seabedPattern = 0.72 + 0.28 * vnoise(ROT_2 * (worldPos * 0.45));
       vec3 seabedCol = uSeabedColor * seabedPattern;
 
-      vec3 deepBase = mix(uDeepColor * 0.85, uDeepColor * 1.16, macroTint);
-      vec3 shallowBase = mix(uShallowColor * 0.86, uShallowColor * 1.15, 1.0 - macroTint * 0.45);
+      vec3 deepBase = mix(
+        uDeepColor * mix(1.0, 0.76, clamp(macroAmt * 0.7, 0.0, 1.0)),
+        uDeepColor * mix(1.0, 1.24, clamp(macroAmt * 0.7, 0.0, 1.0)),
+        macroTint
+      );
+      vec3 shallowBase = mix(
+        uShallowColor * mix(1.0, 0.82, clamp(macroAmt * 0.65, 0.0, 1.0)),
+        uShallowColor * mix(1.0, 1.20, clamp(macroAmt * 0.65, 0.0, 1.0)),
+        1.0 - macroTint * 0.45
+      );
       vec3 bodyCol = mix(deepBase, shallowBase, clamp(shallowVis * 0.72 + smoothstep(0.42, 0.94, heightNorm) * 0.65, 0.0, 1.0));
       bodyCol = mix(bodyCol, seabedCol, clamp(shallowVis * 0.42 * (1.0 - smoothstep(0.25, 0.90, heightNorm)), 0.0, 0.55));
+      bodyCol = mix(bodyCol, bodyCol * vec3(0.92, 1.05, 1.06), slickCalm * 0.24);
 
       // Integrate subsurface aerated turquoise water inside ship wake (eliminates flat smoke!)
       vec3 aeratedCol = mix(uShallowColor * 1.15, mix(uShallowColor, uSunColor, 0.38), 0.48);
@@ -1180,22 +1280,25 @@
       float sunElevFactor = clamp(L.z, 0.10, 1.0);
       float shadowMask = smoothstep(0.06, 0.92, NdotL);
       float lighting = mix(mix(0.26, 0.52, sunElevFactor), 1.22, shadowMask);
-      float troughAO = mix(0.68, 1.06, smoothstep(0.08, 0.66, heightNorm));
+      float troughRaw = mix(0.66, 1.06, smoothstep(0.08, 0.68, heightNorm));
+      float troughAO = max(0.18, mix(1.0, troughRaw, clamp(aoAmt, 0.0, 2.0)));
       vec3 col = bodyCol * lighting * troughAO * mix(vec3(0.80, 0.88, 0.98), uSunColor, 0.46);
 
       // Subsurface crest glow (ocean swells + Kelvin/bow ridges)
       vec3 sssDir = normalize(L - N * 0.62);
       float sss = pow(max(dot(V, -sssDir), 0.0), 3.0);
-      col += mix(uShallowColor, uSunColor, 0.22) * sss * (smoothstep(0.38, 0.90, heightNorm) * 0.28 + wakeRidge * 0.14);
+      col += mix(uShallowColor, uSunColor, 0.22) * sss * sssStr * (smoothstep(0.35, 0.90, heightNorm) * 0.30 + wakeRidge * 0.16);
 
       // Fresnel sky reflection
       vec3 skyCol = mix(vec3(0.24, 0.48, 0.72), uSunColor * 0.66 + vec3(0.16, 0.22, 0.30), 0.40);
-      float fresnel = 0.025 + 0.975 * pow(1.0 - NdotV, 4.2);
-      col = mix(col, skyCol, clamp(fresnel * 0.66, 0.0, 0.60));
+      float fresnel = (0.025 + 0.975 * pow(1.0 - NdotV, 4.2)) * fresnelAmt * (1.0 + slickCalm * 0.28);
+      col = mix(col, skyCol, clamp(fresnel * 0.66, 0.0, 0.78));
 
       // Specular glints (catches both ocean ripples and Kelvin/bow/prop wake slopes!)
       float NdotH = max(dot(N, H), 0.0);
-      float glint = (pow(NdotH, 24.0) * 0.22 + pow(NdotH, 220.0) * 1.65) * mix(1.42, 0.86, sunElevFactor);
+      float expBroad = 24.0 * mix(0.55, 1.65, clamp((specShp - 0.3) / 2.2, 0.0, 1.0));
+      float expTight = 220.0 * specShp;
+      float glint = (pow(NdotH, expBroad) * 0.22 + pow(NdotH, expTight) * 1.65) * mix(1.42, 0.86, sunElevFactor) * specStr;
       col += uSunColor * glint * (0.72 + 0.48 * smoothstep(0.18, 0.85, heightNorm) + wakeRidge * 0.42);
 
       // Global floating ocean foam (lace netting)
@@ -1215,7 +1318,7 @@
         float foamLit = smoothstep(0.10, 0.88, NdotL) * mix(0.62, 1.08, smoothstep(0.08, 0.80, heightNorm));
         vec3 foamCol = mix(foamShadow, foamSunlit, clamp(foamLit, 0.0, 1.0));
         // Subtle wet sparkle on sunlit wake foam crests
-        foamCol += uSunColor * pow(NdotH, 36.0) * 0.35 * wakeFoam;
+        foamCol += uSunColor * pow(NdotH, 36.0 * specShp) * 0.35 * specStr * wakeFoam;
         // Blend at realistic translucency so underlying wave color always breathes through
         col = mix(col, foamCol, totalFoam * 0.84);
       }
@@ -1232,7 +1335,8 @@
         col *= 1.0 - shadow * 0.22;
       }
 
-      // Filmic tone-mapping & subtle vignette
+      // Exposure & filmic tone-mapping & subtle vignette
+      col *= exposure;
       col = (col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14);
       col *= 1.0 - smoothstep(0.54, 0.94, length(vUv - 0.5)) * 0.06;
 
@@ -1289,7 +1393,15 @@
           shipHeading: 0,
           shipSpeed: 0.75,
           shipOffsetX: 0,
-          shipOffsetY: 0
+          shipOffsetY: 0,
+          sssIntensity: 1.00,
+          specStrength: 1.00,
+          specSharpness: 1.00,
+          fresnelAmount: 1.00,
+          troughAO: 1.00,
+          capillaryAmount: 1.00,
+          macroVarAmount: 1.00,
+          exposure: 1.00
         },
         tropicalShallow: {
           label: '南国・浅瀬',
@@ -1327,7 +1439,15 @@
           shipLength: 0.46,
           shipWidth: 0.072,
           shipHeading: 0,
-          shipSpeed: 0.55
+          shipSpeed: 0.55,
+          sssIntensity: 1.45,
+          specStrength: 1.15,
+          specSharpness: 1.25,
+          fresnelAmount: 0.85,
+          troughAO: 0.75,
+          capillaryAmount: 1.10,
+          macroVarAmount: 1.20,
+          exposure: 1.12
         },
         stormyNorth: {
           label: '荒海・北海',
@@ -1365,7 +1485,15 @@
           shipLength: 0.46,
           shipWidth: 0.072,
           shipHeading: 0,
-          shipSpeed: 0.90
+          shipSpeed: 0.90,
+          sssIntensity: 0.65,
+          specStrength: 0.80,
+          specSharpness: 0.78,
+          fresnelAmount: 1.25,
+          troughAO: 1.35,
+          capillaryAmount: 1.35,
+          macroVarAmount: 1.15,
+          exposure: 0.92
         },
         sunsetCruise: {
           label: '夕景・黄金海',
@@ -1403,7 +1531,15 @@
           shipLength: 0.46,
           shipWidth: 0.072,
           shipHeading: 0,
-          shipSpeed: 0.70
+          shipSpeed: 0.70,
+          sssIntensity: 1.25,
+          specStrength: 1.45,
+          specSharpness: 1.15,
+          fresnelAmount: 1.20,
+          troughAO: 1.15,
+          capillaryAmount: 0.95,
+          macroVarAmount: 1.05,
+          exposure: 1.05
         }
       };
 
@@ -1447,6 +1583,16 @@
         light: [
           { key: 'sunAzimuth',   label: '方位角', min: 0, max: 360, step: 1, dec: 0, unit: '°' },
           { key: 'sunElevation', label: '仰角',   min: 5, max: 85,  step: 1, dec: 0, unit: '°' }
+        ],
+        optics: [
+          { key: 'sssIntensity',    label: 'SSS強度（波頭透過光）', min: 0.0, max: 2.5, step: 0.05, dec: 2, unit: '' },
+          { key: 'specStrength',    label: 'スペキュラー強さ',       min: 0.0, max: 2.5, step: 0.05, dec: 2, unit: '' },
+          { key: 'specSharpness',   label: 'スペキュラー鋭さ',       min: 0.3, max: 2.5, step: 0.05, dec: 2, unit: '' },
+          { key: 'fresnelAmount',   label: 'フレネル反射率',         min: 0.0, max: 2.0, step: 0.05, dec: 2, unit: '' },
+          { key: 'troughAO',        label: '谷間AO（影の深さ）',     min: 0.0, max: 2.0, step: 0.05, dec: 2, unit: '' },
+          { key: 'capillaryAmount', label: 'マイクロさざ波量',       min: 0.0, max: 2.5, step: 0.05, dec: 2, unit: '' },
+          { key: 'macroVarAmount',  label: 'マクロ色ムラ量',         min: 0.0, max: 2.0, step: 0.05, dec: 2, unit: '' },
+          { key: 'exposure',        label: '露光量（明るさ）',       min: 0.4, max: 2.2, step: 0.05, dec: 2, unit: '' }
         ],
         ship: [
           { key: 'shipLength',  label: '船の長さ',       min: 0.10, max: 1.20, step: 0.01,  dec: 2, unit: '' },
@@ -1588,7 +1734,21 @@
       mountGroup('bow', 'mount-bow');
       mountGroup('side', 'mount-side');
       mountGroup('light', 'mount-light');
+      mountGroup('optics', 'mount-optics');
       mountGroup('ship', 'mount-ship');
+
+      // Collapsible optics section toggle
+      const btnToggleOptics = document.getElementById('btn-toggle-optics');
+      const opticsBody = document.getElementById('optics-body');
+      const opticsToggleBadge = document.getElementById('optics-toggle-badge');
+      btnToggleOptics.addEventListener('click', () => {
+        const expanded = btnToggleOptics.getAttribute('aria-expanded') === 'true';
+        const next = !expanded;
+        btnToggleOptics.setAttribute('aria-expanded', String(next));
+        opticsBody.hidden = !next;
+        opticsToggleBadge.textContent = next ? '格納 ▴' : '展開 ▾';
+        resetIdleTimer();
+      });
 
       // DOM elements
       const canvas = document.getElementById('ocean-canvas');
@@ -1872,7 +2032,9 @@
           v2:            gl.getUniformLocation(program, 'uV2'),
           propBow:       gl.getUniformLocation(program, 'uPropBow'),
           bowSide:       gl.getUniformLocation(program, 'uBowSide'),
-          sideIntensity: gl.getUniformLocation(program, 'uSideIntensity')
+          sideIntensity: gl.getUniformLocation(program, 'uSideIntensity'),
+          optics1:       gl.getUniformLocation(program, 'uOptics1'),
+          optics2:       gl.getUniformLocation(program, 'uOptics2')
         };
         resizeCanvas();
       }
@@ -2060,6 +2222,8 @@
         gl.uniform4f(u.propBow, params.propIntensity, params.propNoise, params.propDecay, params.bowWidth);
         gl.uniform4f(u.bowSide, params.bowNoise, params.bowIntensity, params.sideWidth, params.sideNoise);
         gl.uniform1f(u.sideIntensity, params.sideIntensity);
+        gl.uniform4f(u.optics1, params.sssIntensity, params.specStrength, params.specSharpness, params.fresnelAmount);
+        gl.uniform4f(u.optics2, params.troughAO, params.capillaryAmount, params.macroVarAmount, params.exposure);
 
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       }
