@@ -158,6 +158,8 @@ fun OceanDisplayScreen(
   var params by remember { mutableStateOf(OceanPrefs.load(context)) }
   val latestParams = rememberUpdatedState(params)
   var activePresetKey by remember { mutableStateOf("deepOcean") }
+  var historyEntries by remember { mutableStateOf(OceanPrefs.loadHistory(context)) }
+  var selectedHistoryId by remember { mutableStateOf<String?>(null) }
   var panelVisible by remember { mutableStateOf(false) }
   var showHint by remember { mutableStateOf(true) }
   var toastMessage by remember { mutableStateOf<String?>(null) }
@@ -381,6 +383,8 @@ fun OceanDisplayScreen(
       OceanSettingsPanel(
         params = params,
         activePresetKey = activePresetKey,
+        historyEntries = historyEntries,
+        selectedHistoryId = selectedHistoryId,
         idleProgress = idleProgress,
         isFullscreen = isFullscreen,
         onParamsChange = { updated ->
@@ -398,17 +402,58 @@ fun OceanDisplayScreen(
           params = updated
           toastMessage = "プリセット適用: ${preset.label}"
         },
+        onApplyHistory = { entry, slot ->
+          activePresetKey = entry.presetKey
+          selectedHistoryId = entry.id
+          glView.renderer.params = entry.params
+          params = entry.params
+          OceanPrefs.save(context, entry.params)
+          toastMessage = "履歴 #$slot を適用しました"
+        },
+        onOverwriteHistory = { targetId ->
+          val now = System.currentTimeMillis()
+          val updatedList = historyEntries.map { entry ->
+            if (entry.id == targetId) {
+              entry.copy(savedAt = now, presetKey = activePresetKey, params = params)
+            } else {
+              entry
+            }
+          }
+          historyEntries = updatedList
+          OceanPrefs.saveHistory(context, updatedList)
+          OceanPrefs.save(context, params)
+          toastMessage = "選択中の履歴を上書き保存しました"
+        },
+        onDeleteHistory = { targetId ->
+          val updatedList = historyEntries.filterNot { it.id == targetId }
+          historyEntries = updatedList
+          if (selectedHistoryId == targetId) selectedHistoryId = null
+          OceanPrefs.saveHistory(context, updatedList)
+          toastMessage = "履歴を削除しました"
+        },
         onSave = {
           OceanPrefs.save(context, params)
-          toastMessage = "現在の設定を保存しました"
+          val now = System.currentTimeMillis()
+          val newEntry = OceanHistoryEntry(
+            id = "h_${now}_${(0..999).random()}",
+            savedAt = now,
+            presetKey = activePresetKey,
+            params = params
+          )
+          val updatedList = (listOf(newEntry) + historyEntries).take(OceanPrefs.MAX_HISTORY)
+          historyEntries = updatedList
+          selectedHistoryId = newEntry.id
+          OceanPrefs.saveHistory(context, updatedList)
+          toastMessage = "現在の設定を保存しました（履歴 ${updatedList.size}/${OceanPrefs.MAX_HISTORY}）"
         },
         onReset = {
           activePresetKey = "deepOcean"
+          selectedHistoryId = null
           val updated = OceanParams()
           glView.renderer.params = updated
           params = updated
           OceanPrefs.save(context, updated)
-          toastMessage = "デフォルト設定に戻しました"
+          toastMessage = "デフォルト設定に戻しました（履歴は保持）"
         },
         onCopyJson = {
           val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager

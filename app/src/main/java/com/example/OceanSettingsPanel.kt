@@ -88,10 +88,15 @@ private val GuideGreen = Color(0xFF2EFA6B)
 fun OceanSettingsPanel(
   params: OceanParams,
   activePresetKey: String,
+  historyEntries: List<OceanHistoryEntry>,
+  selectedHistoryId: String?,
   idleProgress: Float,
   isFullscreen: Boolean,
   onParamsChange: (OceanParams) -> Unit,
   onApplyPreset: (OceanPreset) -> Unit,
+  onApplyHistory: (OceanHistoryEntry, Int) -> Unit,
+  onOverwriteHistory: (String) -> Unit,
+  onDeleteHistory: (String) -> Unit,
   onSave: () -> Unit,
   onReset: () -> Unit,
   onCopyJson: () -> Unit,
@@ -103,6 +108,7 @@ fun OceanSettingsPanel(
 ) {
   val scrollState = rememberScrollState()
   val scope = rememberCoroutineScope()
+  val focusManager = LocalFocusManager.current
 
   var ySea by remember { mutableIntStateOf(0) }
   var yWaves by remember { mutableIntStateOf(0) }
@@ -160,6 +166,19 @@ fun OceanSettingsPanel(
                 .background(WakeActiveGreen)
             )
             Text(text = "スリープ防止: 有効", color = TextSecondary, fontSize = 10.5.sp)
+            Text(
+              text = OceanPrefs.APP_VERSION,
+              color = AccentCyan.copy(alpha = 0.85f),
+              fontSize = 9.5.sp,
+              fontFamily = FontFamily.Monospace,
+              fontWeight = FontWeight.SemiBold,
+              modifier = Modifier
+                .clip(RoundedCornerShape(4.dp))
+                .background(Color(0x1F4ECBE0))
+                .border(0.5.dp, Color(0x404ECBE0), RoundedCornerShape(4.dp))
+                .padding(horizontal = 4.dp, vertical = 1.dp)
+                .testTag("app_version_badge")
+            )
           }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -471,8 +490,130 @@ fun OceanSettingsPanel(
         }
       }
 
-      // Footer actions: Save / Reset / JSON copy
+      // Saved history strip (recent 5 FIFO snapshots)
       HorizontalDivider(color = Color(0x22A8DEF8))
+      Column(
+        modifier = Modifier
+          .fillMaxWidth()
+          .background(Color(0x40020A16))
+          .padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          Text(
+            text = "保存履歴（直近${historyEntries.size}/${OceanPrefs.MAX_HISTORY}件）",
+            color = TextSecondary,
+            fontSize = 10.5.sp,
+            fontWeight = FontWeight.SemiBold
+          )
+          if (selectedHistoryId != null && historyEntries.any { it.id == selectedHistoryId }) {
+            Box(
+              contentAlignment = Alignment.Center,
+              modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .clip(RoundedCornerShape(6.dp))
+                .background(Color(0x264ECBE0))
+                .border(1.dp, Color(0x884ECBE0), RoundedCornerShape(6.dp))
+                .clickable(role = Role.Button) {
+                  onUserInteract()
+                  focusManager.clearFocus()
+                  onOverwriteHistory(selectedHistoryId)
+                }
+                .padding(horizontal = 8.dp, vertical = 3.dp)
+                .testTag("btn_history_overwrite")
+            ) {
+              Text(text = "選択中を上書き", color = TextPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+            }
+          }
+        }
+        if (historyEntries.isEmpty()) {
+          Text(
+            text = "「保存」を押すと現在の全設定を最大5件まで記録します",
+            color = Color(0x88C4E0F2),
+            fontSize = 10.sp,
+            modifier = Modifier.padding(vertical = 2.dp)
+          )
+        } else {
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            historyEntries.forEachIndexed { idx, entry ->
+              val selected = entry.id == selectedHistoryId
+              val swatchRgb = remember(entry.params.shallowColor) {
+                OceanPrefs.hexToFloatTriple(entry.params.shallowColor)
+              }
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                  .minimumInteractiveComponentSize()
+                  .clip(RoundedCornerShape(10.dp))
+                  .background(if (selected) Color(0x364ECBE0) else Color(0x14FFFFFF))
+                  .border(
+                    1.dp,
+                    if (selected) AccentCyan else Color(0x2FA8DEF8),
+                    RoundedCornerShape(10.dp)
+                  )
+                  .clickable(role = Role.Button) {
+                    onUserInteract()
+                    focusManager.clearFocus()
+                    onApplyHistory(entry, idx + 1)
+                  }
+                  .padding(start = 8.dp, end = 2.dp)
+                  .testTag("history_slot_${idx + 1}")
+              ) {
+                Text(
+                  text = "${idx + 1}",
+                  color = if (selected) AccentCyan else TextSecondary,
+                  fontSize = 10.sp,
+                  fontWeight = FontWeight.Bold,
+                  fontFamily = FontFamily.Monospace
+                )
+                Spacer(Modifier.width(5.dp))
+                Box(
+                  modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(Color(swatchRgb[0], swatchRgb[1], swatchRgb[2]))
+                    .border(0.5.dp, Color(0x88FFFFFF), CircleShape)
+                )
+                Spacer(Modifier.width(5.dp))
+                Text(
+                  text = entry.shortLabel(),
+                  color = TextPrimary,
+                  fontSize = 10.sp,
+                  fontFamily = FontFamily.Monospace,
+                  maxLines = 1
+                )
+                IconButton(
+                  onClick = {
+                    onUserInteract()
+                    onDeleteHistory(entry.id)
+                  },
+                  modifier = Modifier.testTag("history_delete_${idx + 1}")
+                ) {
+                  Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "履歴${idx + 1}を削除",
+                    tint = TextSecondary,
+                    modifier = Modifier.size(14.dp)
+                  )
+                }
+              }
+            }
+          }
+        }
+      }
+
+      // Footer actions: Save / Reset / JSON copy
+      HorizontalDivider(color = Color(0x18A8DEF8))
       Row(
         modifier = Modifier
           .fillMaxWidth()
@@ -480,9 +621,20 @@ fun OceanSettingsPanel(
           .padding(horizontal = 10.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp)
       ) {
-        FooterActionBtn("保存", true, Modifier.weight(1f), "btn_save") { onUserInteract(); onSave() }
-        FooterActionBtn("初期値", false, Modifier.weight(1f), "btn_reset") { onUserInteract(); onReset() }
-        FooterActionBtn("JSONコピー", false, Modifier.weight(1.1f), "btn_json") { onUserInteract(); onCopyJson() }
+        FooterActionBtn("保存", true, Modifier.weight(1f), "btn_save") {
+          onUserInteract()
+          focusManager.clearFocus()
+          onSave()
+        }
+        FooterActionBtn("初期値", false, Modifier.weight(1f), "btn_reset") {
+          onUserInteract()
+          focusManager.clearFocus()
+          onReset()
+        }
+        FooterActionBtn("JSONコピー", false, Modifier.weight(1.1f), "btn_json") {
+          onUserInteract()
+          onCopyJson()
+        }
       }
     }
   }

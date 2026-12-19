@@ -1,7 +1,10 @@
 package com.example
 
 import android.content.Context
+import org.json.JSONArray
 import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -58,6 +61,21 @@ data class OceanPreset(
   val label: String,
   val params: OceanParams
 )
+
+data class OceanHistoryEntry(
+  val id: String,
+  val savedAt: Long,
+  val presetKey: String,
+  val params: OceanParams
+) {
+  fun shortLabel(): String {
+    val timeStr = SimpleDateFormat("HH:mm", Locale.US).format(Date(savedAt))
+    val speedStr = String.format(Locale.US, "%.2f", params.shipSpeed).trimEnd('0').trimEnd('.')
+    val hDeg = params.shipHeading.roundToInt().coerceIn(-180, 180)
+    val hPrefix = if (hDeg > 0) "+" else ""
+    return "$timeStr 船速$speedStr $hPrefix$hDeg°"
+  }
+}
 
 val OCEAN_PRESETS = listOf(
   OceanPreset(
@@ -212,7 +230,12 @@ val OCEAN_PRESETS = listOf(
 )
 
 object OceanPrefs {
+  // Version rule (MAJOR.MINOR): increment MINOR on fixes/tweaks/UI polish;
+  // increment MAJOR and reset MINOR to 0 on drastic architectural or engine overhauls.
+  const val APP_VERSION = "v${BuildConfig.VERSION_NAME}"
   private const val PREFS_NAME = "ocean_wake_app_v5"
+  private const val KEY_HISTORY = "saved_history_json_v1"
+  const val MAX_HISTORY = 5
 
   fun normalizeHex(input: String, fallback: String): String {
     val clean = input.trim().removePrefix("#")
@@ -334,8 +357,9 @@ object OceanPrefs {
       .apply()
   }
 
-  fun toJson(params: OceanParams): String {
+  fun toJsonObject(params: OceanParams): JSONObject {
     return JSONObject().apply {
+      put("appVersion", APP_VERSION)
       put("guideEnabled", params.guideEnabled)
       put("scale", params.scale.toDouble())
       put("waterDepth", params.waterDepth.toDouble())
@@ -381,6 +405,113 @@ object OceanPrefs {
       put("capillaryAmount", params.capillaryAmount.toDouble())
       put("macroVarAmount", params.macroVarAmount.toDouble())
       put("exposure", params.exposure.toDouble())
-    }.toString(2)
+    }
+  }
+
+  fun toJson(params: OceanParams): String = toJsonObject(params).toString(2)
+
+  // Accepts any appVersion (or missing appVersion) and falls back to defaults for missing keys.
+  fun fromJsonObject(obj: JSONObject?): OceanParams {
+    val d = OceanParams()
+    if (obj == null) return d
+    fun f(key: String, fallback: Float, min: Float, max: Float): Float {
+      val v = if (obj.has(key) && !obj.isNull(key)) obj.optDouble(key, fallback.toDouble()) else fallback.toDouble()
+      return (if (v.isFinite()) v.toFloat() else fallback).coerceIn(min, max)
+    }
+    fun s(key: String, fallback: String): String {
+      return if (obj.has(key) && !obj.isNull(key)) normalizeHex(obj.optString(key, fallback), fallback) else fallback
+    }
+    return OceanParams(
+      guideEnabled = if (obj.has("guideEnabled") && !obj.isNull("guideEnabled")) obj.optBoolean("guideEnabled", d.guideEnabled) else d.guideEnabled,
+      scale = f("scale", d.scale, 4f, 42f),
+      waterDepth = f("waterDepth", d.waterDepth, 0.2f, 12f),
+      shallowColor = s("shallowColor", d.shallowColor),
+      deepColor = s("deepColor", d.deepColor),
+      seabedColor = s("seabedColor", d.seabedColor),
+      bigWaveHeight = f("bigWaveHeight", d.bigWaveHeight, 0f, 2.5f),
+      waveFine = f("waveFine", d.waveFine, 0.3f, 2.5f),
+      currentSpeed = f("currentSpeed", d.currentSpeed, 0f, 2.5f),
+      rippleNoise = f("rippleNoise", d.rippleNoise, 0f, 2.5f),
+      floatingFoam = f("floatingFoam", d.floatingFoam, 0f, 2f),
+      vAngle = f("vAngle", d.vAngle, 5f, 45f),
+      vMaxWidth = f("vMaxWidth", d.vMaxWidth, 0.05f, 0.90f),
+      vSatDist = f("vSatDist", d.vSatDist, 0.10f, 1.50f),
+      vThickness = f("vThickness", d.vThickness, 0.008f, 0.14f),
+      vDecay = f("vDecay", d.vDecay, 0.15f, 3f),
+      vNoise = f("vNoise", d.vNoise, 0f, 1f),
+      vIntensity = f("vIntensity", d.vIntensity, 0f, 2f),
+      propWidth = f("propWidth", d.propWidth, 0.006f, 0.14f),
+      propIntensity = f("propIntensity", d.propIntensity, 0f, 2f),
+      propNoise = f("propNoise", d.propNoise, 0f, 1f),
+      propDecay = f("propDecay", d.propDecay, 0.10f, 3f),
+      bowWidth = f("bowWidth", d.bowWidth, 0.010f, 0.14f),
+      bowNoise = f("bowNoise", d.bowNoise, 0f, 1f),
+      bowIntensity = f("bowIntensity", d.bowIntensity, 0f, 2f),
+      sideWidth = f("sideWidth", d.sideWidth, 0.004f, 0.06f),
+      sideNoise = f("sideNoise", d.sideNoise, 0f, 1f),
+      sideIntensity = f("sideIntensity", d.sideIntensity, 0f, 2f),
+      sunAzimuth = f("sunAzimuth", d.sunAzimuth, 0f, 360f),
+      sunElevation = f("sunElevation", d.sunElevation, 5f, 85f),
+      sunColor = s("sunColor", d.sunColor),
+      shipLength = f("shipLength", d.shipLength, 0.10f, 1.20f),
+      shipWidth = f("shipWidth", d.shipWidth, 0.02f, 0.30f),
+      shipHeading = f("shipHeading", d.shipHeading, -180f, 180f),
+      shipSpeed = f("shipSpeed", d.shipSpeed, 0f, 3f),
+      shipOffsetX = f("shipOffsetX", d.shipOffsetX, -1.5f, 1.5f),
+      shipOffsetY = f("shipOffsetY", d.shipOffsetY, -1.5f, 1.5f),
+      sssIntensity = f("sssIntensity", d.sssIntensity, 0f, 2.5f),
+      specStrength = f("specStrength", d.specStrength, 0f, 2.5f),
+      specSharpness = f("specSharpness", d.specSharpness, 0.3f, 2.5f),
+      fresnelAmount = f("fresnelAmount", d.fresnelAmount, 0f, 2f),
+      troughAO = f("troughAO", d.troughAO, 0f, 2f),
+      capillaryAmount = f("capillaryAmount", d.capillaryAmount, 0f, 2.5f),
+      macroVarAmount = f("macroVarAmount", d.macroVarAmount, 0f, 2f),
+      exposure = f("exposure", d.exposure, 0.4f, 2.2f)
+    )
+  }
+
+  fun loadHistory(context: Context): List<OceanHistoryEntry> {
+    val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+      .getString(KEY_HISTORY, null) ?: return emptyList()
+    return try {
+      val arr = JSONArray(raw)
+      val out = mutableListOf<OceanHistoryEntry>()
+      for (i in 0 until arr.length()) {
+        if (out.size >= MAX_HISTORY) break
+        val item = arr.optJSONObject(i) ?: continue
+        val now = System.currentTimeMillis()
+        val id = item.optString("id", "h_${now}_$i").ifBlank { "h_${now}_$i" }
+        val savedAt = item.optLong("savedAt", now)
+        val presetKey = item.optString("presetKey", "deepOcean").ifBlank { "deepOcean" }
+        val paramsObj = item.optJSONObject("params")
+        out.add(
+          OceanHistoryEntry(
+            id = id,
+            savedAt = savedAt,
+            presetKey = presetKey,
+            params = fromJsonObject(paramsObj)
+          )
+        )
+      }
+      out
+    } catch (_: Exception) {
+      emptyList()
+    }
+  }
+
+  fun saveHistory(context: Context, entries: List<OceanHistoryEntry>) {
+    val arr = JSONArray()
+    entries.take(MAX_HISTORY).forEach { e ->
+      arr.put(JSONObject().apply {
+        put("id", e.id)
+        put("savedAt", e.savedAt)
+        put("presetKey", e.presetKey)
+        put("params", toJsonObject(e.params))
+      })
+    }
+    context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+      .edit()
+      .putString(KEY_HISTORY, arr.toString())
+      .apply()
   }
 }

@@ -143,6 +143,18 @@
     .panel-subtitle { font-size: 10.5px; color: var(--text-secondary); display: flex; align-items: center; gap: 6px; }
     .status-dot { width: 6px; height: 6px; border-radius: 50%; background: rgba(160, 180, 200, 0.5); }
     .status-dot.active { background: #4de09d; box-shadow: 0 0 8px rgba(77, 224, 157, 0.72); }
+    .version-badge {
+      font-family: ui-monospace, "SF Mono", Menlo, monospace;
+      font-size: 9.5px;
+      font-weight: 600;
+      color: rgba(78, 203, 224, 0.90);
+      background: rgba(78, 203, 224, 0.12);
+      border: 1px solid rgba(78, 203, 224, 0.28);
+      border-radius: 4px;
+      padding: 0 4px;
+      line-height: 1.4;
+      pointer-events: none;
+    }
 
     .header-actions { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
     .icon-btn {
@@ -489,6 +501,110 @@
     }
     .collapsible-body[hidden] { display: none; }
 
+    .history-panel {
+      flex-shrink: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 6px 12px 5px;
+      border-top: 1px solid rgba(178, 224, 248, 0.14);
+      background: rgba(2, 10, 22, 0.25);
+    }
+    .history-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      min-height: 20px;
+    }
+    .history-title {
+      font-size: 10.5px;
+      font-weight: 600;
+      color: var(--text-secondary);
+    }
+    .history-overwrite-btn {
+      appearance: none;
+      border: 1px solid rgba(78, 203, 224, 0.52);
+      background: rgba(78, 203, 224, 0.16);
+      color: var(--text-primary);
+      border-radius: 6px;
+      padding: 2px 8px;
+      font-size: 10px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.14s ease;
+    }
+    .history-overwrite-btn:hover { background: rgba(78, 203, 224, 0.30); }
+    .history-overwrite-btn[hidden] { display: none; }
+    .history-strip {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      overflow-x: auto;
+      padding-bottom: 2px;
+      min-height: 28px;
+    }
+    .history-strip::-webkit-scrollbar { height: 3px; }
+    .history-strip::-webkit-scrollbar-thumb { background: rgba(180, 224, 248, 0.25); border-radius: 999px; }
+    .history-empty {
+      font-size: 10px;
+      color: rgba(196, 224, 242, 0.56);
+      padding: 3px 0;
+      white-space: nowrap;
+    }
+    .history-chip {
+      flex: 0 0 auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 28px;
+      padding: 0 4px 0 8px;
+      border-radius: 9px;
+      border: 1px solid rgba(178, 224, 248, 0.20);
+      background: rgba(255, 255, 255, 0.08);
+      color: var(--text-primary);
+      font-family: ui-monospace, "SF Mono", Menlo, monospace;
+      font-size: 10px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.14s ease, border-color 0.14s ease;
+    }
+    .history-chip:hover { background: rgba(78, 203, 224, 0.18); }
+    .history-chip.selected {
+      background: rgba(78, 203, 224, 0.26);
+      border-color: var(--accent);
+    }
+    .history-slot-num {
+      font-weight: 700;
+      color: var(--text-secondary);
+    }
+    .history-chip.selected .history-slot-num { color: var(--accent); }
+    .history-swatch {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 255, 255, 0.55);
+      flex-shrink: 0;
+    }
+    .history-del-btn {
+      appearance: none;
+      border: none;
+      background: transparent;
+      color: var(--text-secondary);
+      width: 20px;
+      height: 20px;
+      padding: 0;
+      border-radius: 50%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 11px;
+      line-height: 1;
+      cursor: pointer;
+    }
+    .history-del-btn:hover { background: rgba(255, 255, 255, 0.18); color: #fff; }
+
     #webgl-error {
       display: none;
       position: fixed;
@@ -518,6 +634,7 @@
         <span class="panel-subtitle">
           <span id="wakelock-dot" class="status-dot"></span>
           <span id="wakelock-label">スリープ防止: 確認中</span>
+          <span id="app-version-badge" class="version-badge">v1.1</span>
         </span>
       </div>
       <div class="header-actions">
@@ -676,6 +793,14 @@
       </section>
     </div>
 
+    <div class="history-panel" aria-label="保存履歴">
+      <div class="history-header">
+        <span class="history-title" id="history-title">保存履歴（直近0/5件）</span>
+        <button id="btn-history-overwrite" class="history-overwrite-btn" type="button" hidden>選択中を上書き</button>
+      </div>
+      <div id="history-strip" class="history-strip"></div>
+    </div>
+
     <div class="panel-actions-footer">
       <button id="btn-save" class="footer-btn primary" type="button">現在の設定を保存</button>
       <button id="btn-reset" class="footer-btn" type="button">デフォルトに戻す</button>
@@ -751,15 +876,28 @@
     const mat2 ROT_CROSS_N = mat2( 0.66913,  0.74314, -0.74314,  0.66913);
 
     float hash21(vec2 p) {
-      p = fract(p * vec2(123.34, 456.21));
-      p += dot(p, p + 45.32);
-      return fract(p.x * p.y);
+      vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+      p3 += dot(p3, p3.yzx + 33.33);
+      return fract((p3.x + p3.y) * p3.z);
+    }
+
+    float smoothAbs(float x, float k) {
+      return sqrt(x * x + k * k) - k;
+    }
+
+    float softMin(float a, float b, float k) {
+      float h = clamp(0.5 + 0.5 * (b - a) / max(0.0001, k), 0.0, 1.0);
+      return mix(b, a, h) - k * h * (1.0 - h);
+    }
+
+    float lpFade(float freq, float pxW, float lo, float hi) {
+      return 1.0 - smoothstep(lo, hi, freq * pxW);
     }
 
     float vnoise(vec2 p) {
       vec2 i = floor(p);
       vec2 f = fract(p);
-      vec2 u = f * f * (3.0 - 2.0 * f);
+      vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
       float a = hash21(i);
       float b = hash21(i + vec2(1.0, 0.0));
       float c = hash21(i + vec2(0.0, 1.0));
@@ -770,8 +908,8 @@
     vec3 vnoiseGrad(vec2 p) {
       vec2 i = floor(p);
       vec2 f = fract(p);
-      vec2 u = f * f * (3.0 - 2.0 * f);
-      vec2 du = 6.0 * f * (1.0 - f);
+      vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+      vec2 du = 30.0 * f * f * (f * (f - 2.0) + 1.0);
       float a = hash21(i);
       float b = hash21(i + vec2(1.0, 0.0));
       float c = hash21(i + vec2(0.0, 1.0));
@@ -785,8 +923,9 @@
 
     float ridgeNoise(vec2 p) {
       float n = vnoise(p);
-      float r = 1.0 - abs(n * 2.0 - 1.0);
-      return r * r * r;
+      float d = n * 2.0 - 1.0;
+      float r = clamp(1.0 - smoothAbs(d, 0.18) / 0.836, 0.0, 1.0);
+      return r * r * (3.0 - 2.0 * r);
     }
 
     // Waterline ship hull half-width profile along local longitudinal axis y (-halfL..+halfL)
@@ -799,114 +938,140 @@
     }
 
     vec2 macroVariation(vec2 p, float t) {
-      float m1 = vnoise(ROT_1 * (p * 0.092) + vec2(t * 0.025, -t * 0.018));
-      float m2 = vnoise(ROT_3 * (p * 0.21)  + vec2(-t * 0.032, t * 0.021));
-      return vec2(smoothstep(0.18, 0.85, m1 * 0.65 + m2 * 0.35),
-                  smoothstep(0.22, 0.82, m2 * 0.60 + m1 * 0.40));
+      float m1 = vnoise(ROT_1 * (p * 0.092) + vec2(t * 0.025 + 13.7, -t * 0.018 + 7.3));
+      float m2 = vnoise(ROT_3 * (p * 0.21)  + vec2(-t * 0.032 + 29.1, t * 0.021 + 41.9));
+      return vec2(smoothstep(0.14, 0.88, m1 * 0.65 + m2 * 0.35),
+                  smoothstep(0.18, 0.86, m2 * 0.60 + m1 * 0.40));
     }
 
-    float computeCurrentStreaks(vec2 worldPos, vec2 shipFwd, vec2 shipRight, float t) {
+    float computeCurrentStreaks(vec2 worldPos, vec2 shipFwd, vec2 shipRight, float t, float pxWorld) {
       vec2 fp = vec2(dot(worldPos, shipRight), dot(worldPos, shipFwd));
-      float warpX = vnoise(fp * 0.22 + vec2(0.0, t * 0.015)) * 1.4;
-      float s1 = vnoise(vec2(fp.x * 0.92 + warpX, fp.y * 0.16 + t * 0.025));
-      float s2 = vnoise(vec2(fp.x * 2.15 - warpX * 0.65, fp.y * 0.28 - t * 0.018));
-      return smoothstep(0.28, 0.78, s1 * 0.62 + s2 * 0.38);
+      float warpX = (vnoise(ROT_2 * (fp * 0.21) + vec2(19.4, t * 0.015 + 5.7)) - 0.5) * 1.9;
+      float warpY = (vnoise(ROT_4 * (fp * 0.17) + vec2(8.3, -t * 0.012 + 33.1)) - 0.5) * 1.2;
+      float s1 = vnoise(vec2(fp.x * 0.88 + warpX, fp.y * 0.15 + warpY * 0.35 + t * 0.025) + vec2(4.1, 17.9));
+      float s2 = vnoise(vec2(fp.x * 1.95 - warpX * 0.72, fp.y * 0.26 - warpY * 0.25 - t * 0.018) + vec2(27.3, 11.2));
+      float s2Fade = lpFade(1.95, pxWorld, 0.18, 0.46);
+      float blend = mix(s1, s1 * 0.62 + s2 * 0.38, s2Fade);
+      return smoothstep(0.24, 0.82, blend);
     }
 
-    float oceanHeight(vec2 p, float t, float windEnergy) {
+    float oceanHeight(vec2 p, float t, float windEnergy, float pxWorld) {
       float fine = max(0.25, uWave.y);
       float ripAmt = uWave.z;
       vec2 sp = p * fine;
 
       vec2 warp = vec2(
-        vnoise(ROT_2 * (sp * 0.34) + vec2(t * 0.09, -t * 0.06)),
-        vnoise(ROT_4 * (sp * 0.37) + vec2(-t * 0.07, t * 0.11))
+        vnoise(ROT_2 * (sp * 0.34) + vec2(t * 0.09 + 11.3, -t * 0.06 + 23.7)),
+        vnoise(ROT_4 * (sp * 0.37) + vec2(-t * 0.07 + 37.9, t * 0.11 + 5.1))
       ) - 0.5;
-      vec2 wp = sp + warp * 0.52;
+      vec2 wp = sp + warp * 0.58;
 
-      vec2 sA = ROT_1 * (wp * 0.23); sA.x *= 0.48; sA.y *= 1.45;
-      float longSwellA = sin(sA.y * 2.15 + t * 0.16 + vnoise(sA * 0.55) * 1.8) * 0.5 + 0.5;
-      vec2 sB = ROT_4 * (wp * 0.19); sB.x *= 0.62; sB.y *= 1.28;
+      vec2 sA = ROT_1 * (wp * 0.23) + vec2(7.1, 19.3); sA.x *= 0.48; sA.y *= 1.45;
+      float longSwellA = sin(sA.y * 2.15 + t * 0.16 + vnoise(ROT_3 * (sA * 0.55) + vec2(15.2, 3.8)) * 1.8) * 0.5 + 0.5;
+      vec2 sB = ROT_4 * (wp * 0.19) + vec2(31.7, 9.4); sB.x *= 0.62; sB.y *= 1.28;
       float longSwellB = ridgeNoise(sB * 0.85 + vec2(t * 0.09, -t * 0.14));
 
-      vec2 p1 = ROT_1 * wp; p1.x *= 0.56; p1.y *= 1.38;
+      vec2 p1 = ROT_1 * wp + vec2(17.1, 31.7); p1.x *= 0.56; p1.y *= 1.38;
       float w1 = ridgeNoise(p1 * 0.66 + vec2(0.0, t * 0.28));
 
-      vec2 p2 = ROT_2 * wp; p2.x *= 0.64; p2.y *= 1.24;
+      vec2 p2 = ROT_2 * wp + vec2(41.3, 13.9); p2.x *= 0.64; p2.y *= 1.24;
       float w2 = ridgeNoise(p2 * 1.11 + vec2(-t * 0.21, t * 0.34));
 
-      vec2 pc1 = ROT_CROSS_P * (ROT_1 * wp); pc1.x *= 0.68; pc1.y *= 1.32;
+      float lpCC1 = lpFade(1.62 * fine, pxWorld, 0.22, 0.52);
+      float lpCC2 = lpFade(2.48 * fine, pxWorld, 0.20, 0.46);
+      float lpW3  = lpFade(2.17 * fine, pxWorld, 0.22, 0.50);
+      float lpW4  = lpFade(3.83 * fine, pxWorld, 0.18, 0.42);
+      float lpW5  = lpFade(7.20 * fine, pxWorld, 0.14, 0.36);
+
+      vec2 pc1 = ROT_CROSS_P * (ROT_1 * wp) + vec2(53.2, 21.6); pc1.x *= 0.68; pc1.y *= 1.32;
       float cc1 = ridgeNoise(pc1 * 1.62 + vec2(t * 0.36, -t * 0.29));
-      vec2 pc2 = ROT_CROSS_N * (ROT_1 * wp); pc2.x *= 0.72; pc2.y *= 1.26;
+      vec2 pc2 = ROT_CROSS_N * (ROT_1 * wp) + vec2(12.8, 47.5); pc2.x *= 0.72; pc2.y *= 1.26;
       float cc2 = ridgeNoise(pc2 * 2.48 + vec2(-t * 0.41, t * 0.33));
 
-      vec2 p3 = ROT_3 * wp; p3.x *= 0.78;
+      vec2 p3 = ROT_3 * wp + vec2(29.3, 57.1); p3.x *= 0.78;
       float w3 = ridgeNoise(p3 * 2.17 + vec2(t * 0.48, -t * 0.26));
 
-      vec2 p4 = ROT_4 * sp;
+      vec2 p4 = ROT_4 * sp + vec2(61.4, 17.8);
       float w4 = ridgeNoise(p4 * 3.83 + vec2(-t * 0.62, -t * 0.41));
 
-      vec2 p5 = ROT_5 * sp;
+      vec2 p5 = ROT_5 * sp + vec2(23.9, 43.2);
       float w5 = vnoise(p5 * 7.20 + vec2(t * 0.86, t * 0.54));
 
       float longSwellH = (longSwellA * 0.55 + longSwellB * 0.45) * (0.34 * uWave.x);
       float swellH     = (w1 * 0.62 + w2 * 0.38) * (0.52 * uWave.x);
-      float crossChopH = (cc1 * 0.56 + cc2 * 0.44) * (0.24 * mix(0.68, 1.24, windEnergy) * mix(0.32, 1.0, clamp(uWave.x, 0.0, 1.5)));
-      float chopH      = (w3 * 0.60 + w4 * 0.40) * (0.24 * mix(0.75, 1.18, windEnergy) * mix(0.35, 1.0, clamp(uWave.x, 0.0, 1.5)));
-      float ripH       = w5 * (0.14 * ripAmt * mix(0.80, 1.20, windEnergy));
+      float crossChopH = (cc1 * 0.56 * lpCC1 + cc2 * 0.44 * lpCC2) * (0.24 * mix(0.68, 1.24, windEnergy) * mix(0.32, 1.0, clamp(uWave.x, 0.0, 1.5)));
+      float chopH      = (w3 * 0.60 * lpW3 + w4 * 0.40 * lpW4) * (0.24 * mix(0.75, 1.18, windEnergy) * mix(0.35, 1.0, clamp(uWave.x, 0.0, 1.5)));
+      float ripH       = w5 * lpW5 * (0.14 * ripAmt * mix(0.80, 1.20, windEnergy));
       return longSwellH + swellH + crossChopH + chopH + ripH;
     }
 
-    vec2 microCapillarySlope(vec2 p, float t, float scale) {
+    vec2 microCapillarySlope(vec2 p, float t, float pxWorld) {
       float fine = max(0.25, uWave.y);
       float capAmt = uOptics2.y;
-      float nyq1 = 1.0 - smoothstep(26.0, 56.0, scale * fine);
-      float nyq2 = 1.0 - smoothstep(16.0, 40.0, scale * fine);
-      float nyq3 = 1.0 - smoothstep(10.0, 26.0, scale * fine);
-      vec3 g1 = vnoiseGrad(ROT_3 * (p * fine * 10.6) + vec2(t * 0.98, -t * 0.68));
-      vec3 g2 = vnoiseGrad(ROT_5 * (p * fine * 21.4) + vec2(-t * 1.38, t * 0.92));
-      vec3 g3 = vnoiseGrad(ROT_2 * (p * fine * 36.7) + vec2(t * 1.74, t * 1.21));
-      vec2 slope = (-(g1.yz * ROT_3) * (0.060 * (0.45 + 0.55 * nyq1))
-                   -(g2.yz * ROT_5) * (0.042 * (0.25 + 0.75 * nyq2))
-                   -(g3.yz * ROT_2) * (0.026 * nyq3));
+      float nyq1 = lpFade(10.6 * fine, pxWorld, 0.14, 0.40);
+      float nyq2 = lpFade(21.4 * fine, pxWorld, 0.12, 0.34);
+      float nyq3 = lpFade(36.7 * fine, pxWorld, 0.10, 0.28);
+      vec2 slope = vec2(0.0);
+      if (nyq1 > 0.001) {
+        vec3 g1 = vnoiseGrad(ROT_3 * (p * fine * 10.6) + vec2(t * 0.98 + 17.1, -t * 0.68 + 31.7));
+        slope -= (g1.yz * ROT_3) * (0.056 * nyq1);
+      }
+      if (nyq2 > 0.001) {
+        vec3 g2 = vnoiseGrad(ROT_5 * (p * fine * 21.4) + vec2(-t * 1.38 + 43.7, t * 0.92 + 11.3));
+        slope -= (g2.yz * ROT_5) * (0.038 * nyq2);
+      }
+      if (nyq3 > 0.001) {
+        vec3 g3 = vnoiseGrad(ROT_2 * (p * fine * 36.7) + vec2(t * 1.74 + 29.3, t * 1.21 + 57.1));
+        slope -= (g3.yz * ROT_2) * (0.022 * nyq3);
+      }
       return slope * uWave.z * capAmt;
     }
 
-    float computeLacePattern(vec2 p, float t) {
-      vec2 f1 = ROT_2 * (p * 5.2)  + vec2(t * 0.28, -t * 0.21);
-      vec2 f2 = ROT_4 * (p * 12.1) + vec2(-t * 0.44, t * 0.37);
-      vec2 f3 = ROT_1 * (p * 24.8) + vec2(t * 0.56,  t * 0.42);
-      float webA = 1.0 - abs(vnoise(f1) * 2.0 - 1.0);
-      float webB = 1.0 - abs(vnoise(f2) * 2.0 - 1.0);
-      float bubbles = vnoise(f3);
-      float m = webA * 0.56 + webB * 0.44;
+    float computeLacePattern(vec2 p, float t, float pxWorld) {
+      float lp1 = lpFade(5.2,  pxWorld, 0.18, 0.46);
+      float lp2 = lpFade(12.1, pxWorld, 0.14, 0.38);
+      float lp3 = lpFade(24.8, pxWorld, 0.11, 0.32);
+      vec2 warp = vec2(
+        vnoise(ROT_1 * (p * 3.1) + vec2(9.2, t * 0.16)),
+        vnoise(ROT_3 * (p * 3.3) + vec2(21.7, -t * 0.14))
+      ) - 0.5;
+      vec2 f1 = ROT_2 * (p * 5.2 + warp * 0.36)  + vec2(t * 0.28 + 14.3, -t * 0.21 + 7.9);
+      vec2 f2 = ROT_4 * (p * 12.1 - warp * 0.28) + vec2(-t * 0.44 + 31.1, t * 0.37 + 19.4);
+      vec2 f3 = ROT_1 * (p * 24.8) + vec2(t * 0.56 + 47.6,  t * 0.42 + 11.8);
+      float webA = 1.0 - smoothAbs(vnoise(f1) * 2.0 - 1.0, 0.22) / 0.804;
+      float webB = mix(0.5, 1.0 - smoothAbs(vnoise(f2) * 2.0 - 1.0, 0.24) / 0.788, lp2);
+      float bubbles = mix(0.55, vnoise(f3), lp3);
+      float m = clamp(webA * 0.56 + webB * 0.44, 0.0, 1.0);
       float lace = m * m;
       lace = lace * lace;
-      return smoothstep(0.20, 0.68, lace * (0.72 + 0.56 * bubbles));
+      float raw = smoothstep(0.18, 0.72, lace * (0.72 + 0.56 * bubbles));
+      return mix(raw * 0.52, raw, lp1);
     }
 
-    // Water-locked cellular lace foam (all octaves stay locked to advected coord q!)
-    float wakeFoamTex(vec2 q) {
-      float n1 = vnoise(ROT_1 * q);
-      float web1 = 1.0 - abs(vnoise(ROT_3 * (q * 2.15) + n1 * 0.55) * 2.0 - 1.0);
-      float web2 = 1.0 - abs(vnoise(ROT_4 * (q * 4.65) - n1 * 0.35) * 2.0 - 1.0);
-      float specks = vnoise(ROT_5 * (q * 9.20));
+    // Water-locked cellular lace foam with smooth abs and anti-moire attenuation
+    float wakeFoamTex(vec2 q, float qPx) {
+      float lp2 = lpFade(4.65, qPx, 0.16, 0.44);
+      float lp3 = lpFade(9.20, qPx, 0.12, 0.36);
+      float n1 = vnoise(ROT_1 * q + vec2(11.7, 23.3));
+      float web1 = clamp(1.0 - smoothAbs(vnoise(ROT_3 * (q * 2.15) + vec2(n1 * 0.55 + 7.4, 19.1)) * 2.0 - 1.0, 0.22) / 0.804, 0.0, 1.0);
+      float web2 = mix(0.5, clamp(1.0 - smoothAbs(vnoise(ROT_4 * (q * 4.65) + vec2(-n1 * 0.35 + 31.2, 5.8)) * 2.0 - 1.0, 0.24) / 0.788, 0.0, 1.0), lp2);
+      float specks = mix(0.5, vnoise(ROT_5 * (q * 9.20) + vec2(43.9, 13.7)), lp3);
       float lace = web1 * 0.50 + web2 * 0.34 + specks * 0.16;
-      return clamp(lace * lace * 1.38 + specks * 0.22, 0.0, 1.0);
+      return clamp(lace * lace * 1.38 + specks * 0.20, 0.0, 1.0);
     }
 
     // Lightweight 3D wake surface height field locked 1:1 to ocean scroll distance (advAft)
     float wakeWaveHeight(vec2 sc, float advAft, float flowDrive, float tailScale) {
       float halfL = max(0.01, uShip.x * 0.5);
       float halfW = max(0.004, uShip.y * 0.5);
-      float absX = abs(sc.x);
+      float absX = sqrt(sc.x * sc.x + 0.000025);
       float sBow = halfL - sc.y;
       float sStern = -halfL - sc.y;
       float h = 0.0;
 
       // 1. Kelvin V-wake divergent & echelon ridges
       float vInt = uV2.z;
-      if (vInt > 0.001 && flowDrive > 0.001 && sBow > -0.04) {
+      if (vInt > 0.001 && flowDrive > 0.001 && sBow > -0.045) {
         float tanA = tan(clamp(uV1.x, 0.05, 0.96));
         float maxW = max(0.02, uV1.y);
         float satD = max(0.04, uV1.z);
@@ -916,62 +1081,64 @@
         float pS = max(0.0, sBow);
         float qBow = sBow - advAft;
         float armOffset = mix(pS * tanA, maxW * (1.0 - exp(-pS / satD)), smoothstep(0.0, satD, pS));
-        float armX = halfW * 0.34 + min(armOffset, maxW);
-        float dSigned = absX - armX;
-        float effThick = thick * (0.46 + 0.55 * smoothstep(0.0, 0.42, pS));
-        float fade = exp(-pS / decayD) * smoothstep(-0.015, 0.028, sBow);
+        float armX = halfW * 0.34 + softMin(armOffset, maxW, 0.06);
+        float effThick = thick * (0.48 + 0.55 * smoothstep(0.0, 0.44, pS));
+        float vWarp = (vnoise(ROT_2 * vec2(absX * 12.0, qBow * 8.5) + vec2(11.4, 27.8)) - 0.5) * effThick * 0.28;
+        float dSigned = absX - armX + vWarp;
+        float fade = exp(-pS / decayD) * smoothstep(-0.038, 0.042, sBow);
 
         // Steep outward crest + trailing trough inside V-arm
-        float crest = exp(-(dSigned * dSigned) / max(0.000018, effThick * effThick * 0.42));
-        float trough = exp(-((dSigned + effThick * 0.85) * (dSigned + effThick * 0.85)) / max(0.000024, effThick * effThick * 0.72));
-        float echelonEnv = exp(-max(0.0, absX - armX) * 18.0) * step(absX, armX + effThick * 1.4);
-        float feather = sin((qBow - absX * 0.82) * 46.0);
-        float cusps = sin(qBow * 34.0 + absX * 14.0) * 0.16 * smoothstep(armX * 1.02, armX * 0.25, absX);
+        float crest = exp(-(dSigned * dSigned) / max(0.000022, effThick * effThick * 0.48));
+        float trough = exp(-((dSigned + effThick * 0.85) * (dSigned + effThick * 0.85)) / max(0.000028, effThick * effThick * 0.78));
+        float echelonEnv = exp(-max(0.0, absX - armX) * 16.0) * (1.0 - smoothstep(armX + effThick * 0.35, armX + effThick * 2.25, absX));
+        float feather = sin((qBow - absX * 0.82) * 44.0);
+        float cusps = sin(qBow * 32.0 + absX * 14.0) * 0.16 * smoothstep(armX * 1.06, armX * 0.22, absX);
 
         h += ((crest * 0.62 - trough * 0.34) * (0.76 + 0.24 * feather) + cusps * echelonEnv) * fade * vInt * flowDrive * 0.020;
 
         // Inner secondary cusp crest
-        float d2 = absX - armX * 0.72;
-        float crest2 = exp(-(d2 * d2) / max(0.000015, effThick * effThick * 0.30));
+        float d2 = absX - armX * 0.72 + vWarp * 0.65;
+        float crest2 = exp(-(d2 * d2) / max(0.000018, effThick * effThick * 0.34));
         h += crest2 * fade * vInt * flowDrive * 0.0075;
 
         // Outer radiating ripples expanding beyond the V-wake arm (locked 1:1 to qBow)
         float dOut = max(0.0, absX - armX);
-        float outerEnv = exp(-dOut * 11.5) * smoothstep(0.0, 0.05, dOut + 0.008) * exp(-pS / (decayD * 1.15)) * smoothstep(-0.01, 0.04, sBow);
-        float outerRip = sin((dOut * 92.0 - qBow * 38.0) + absX * 8.0) * 0.65 + sin(dOut * 148.0 - qBow * 58.0) * 0.35;
+        float outerEnv = exp(-dOut * 11.5) * smoothstep(0.0, 0.075, dOut) * exp(-pS / (decayD * 1.15)) * smoothstep(-0.032, 0.048, sBow);
+        float outerRip = sin((dOut * 88.0 - qBow * 36.0) + absX * 8.0) * 0.65 + sin(dOut * 140.0 - qBow * 54.0) * 0.35;
         h += outerRip * outerEnv * vInt * flowDrive * 0.0062;
 
         // Inner transverse & curved interference ripples inside the V-wake (locked 1:1 to qBow)
         float inRatio = clamp(absX / max(0.01, armX), 0.0, 1.2);
-        float innerEnv = (1.0 - smoothstep(0.88, 1.06, inRatio)) * smoothstep(0.02, 0.16, pS) * exp(-pS / (decayD * 1.05));
-        float innerPhase = (qBow * 44.0) - sqrt(pS * pS + absX * absX * 1.35) * 26.0;
-        float innerRip = sin(innerPhase) * 0.62 + sin(qBow * 66.0 + absX * 32.0) * 0.38;
+        float innerEnv = (1.0 - smoothstep(0.78, 1.08, inRatio)) * smoothstep(0.01, 0.18, pS) * exp(-pS / (decayD * 1.05));
+        float innerPhase = (qBow * 42.0) - sqrt(pS * pS + absX * absX * 1.35 + 0.0004) * 26.0;
+        float innerRip = sin(innerPhase) * 0.62 + sin(qBow * 62.0 + absX * 30.0) * 0.38;
         h += innerRip * innerEnv * vInt * flowDrive * 0.0052;
       }
 
       // 2. Prop wash turbulent trough & churn ripples
       float propInt = uPropBow.x;
-      if (propInt > 0.001 && flowDrive > 0.001 && sStern > -0.04) {
+      if (propInt > 0.001 && flowDrive > 0.001 && sStern > -0.045) {
         float pBaseW = max(0.004, uV2.w);
         float pDecayD = max(0.05, uPropBow.z);
         float pS = max(0.0, sStern);
         float qStern = sStern - advAft;
-        float pSpread = pBaseW * (0.78 + 0.86 * sqrt(pS + 0.012));
-        float pEnv = exp(-(sc.x * sc.x) / max(0.00003, pSpread * pSpread)) * exp(-pS / pDecayD) * smoothstep(-0.025, 0.02, sStern);
-        float chop = (vnoise(vec2(sc.x * 92.0, qStern * 28.0)) - 0.5) * 1.2 + (vnoise(vec2(sc.x * 165.0, qStern * 62.0)) - 0.5) * 0.6;
-        h += (-0.28 + chop * 0.95) * pEnv * propInt * flowDrive * 0.010;
+        float pSpread = pBaseW * (0.78 + 0.86 * sqrt(pS + 0.016));
+        float pEnv = exp(-(sc.x * sc.x) / max(0.000036, pSpread * pSpread)) * exp(-pS / pDecayD) * smoothstep(-0.040, 0.036, sStern);
+        float chop = (vnoise(vec2(sc.x * 84.0 + 5.1, qStern * 26.0 + 13.7)) - 0.5) * 1.2 + (vnoise(vec2(sc.x * 150.0 + 19.3, qStern * 56.0 + 7.9)) - 0.5) * 0.5;
+        h += (-0.28 + chop * 0.90) * pEnv * propInt * flowDrive * 0.010;
       }
 
       // 3. Curved breaking bow wave crest
       float bowInt = uBowSide.y;
-      if (bowInt > 0.001 && flowDrive > 0.001 && abs(sc.y - halfL) < 0.24) {
+      if (bowInt > 0.001 && flowDrive > 0.001 && abs(sc.y - halfL) < 0.25) {
         float bW = max(0.006, uPropBow.w);
         float bowCurveY = halfL - (sc.x * sc.x) * tailScale / max(0.008, bW * 1.12);
         float dBow = sc.y - bowCurveY;
-        float bowCrest = exp(-(dBow * dBow) / max(0.000018, (bW * 0.34) * (bW * 0.34)));
-        float bowTrough = exp(-((dBow - bW * 0.44) * (dBow - bW * 0.44)) / max(0.000024, (bW * 0.45) * (bW * 0.45)));
-        float bowLat = exp(-(sc.x * sc.x) / max(0.00006, (bW * 1.55) * (bW * 1.55)));
-        h += (bowCrest * 0.85 - bowTrough * 0.30) * bowLat * bowInt * flowDrive * 0.018;
+        float bowBoxFade = smoothstep(0.25, 0.14, abs(sc.y - halfL));
+        float bowCrest = exp(-(dBow * dBow) / max(0.000022, (bW * 0.36) * (bW * 0.36)));
+        float bowTrough = exp(-((dBow - bW * 0.44) * (dBow - bW * 0.44)) / max(0.000028, (bW * 0.48) * (bW * 0.48)));
+        float bowLat = exp(-(sc.x * sc.x) / max(0.000065, (bW * 1.60) * (bW * 1.60)));
+        h += (bowCrest * 0.85 - bowTrough * 0.30) * bowLat * bowBoxFade * bowInt * flowDrive * 0.018;
       }
 
       return h;
@@ -979,12 +1146,13 @@
 
     // Evaluates all 4 ship wake components locked 1:1 to ocean scroll distance (advAft).
     // Returns vec3(surfaceLaceFoam, subsurfaceAeratedWater, rawWakeRidgeMask)
-    vec3 computeShipWakes(vec2 sc, float advAft, float flowDrive, float tailScale, float waveCrestMod) {
+    vec3 computeShipWakes(vec2 sc, float advAft, float flowDrive, float tailScale, float waveCrestMod, float pxScr) {
       float halfL = max(0.01, uShip.x * 0.5);
       float halfW = max(0.004, uShip.y * 0.5);
       float x = sc.x;
       float y = sc.y;
       float absX = abs(x);
+      float softAbsX = sqrt(x * x + 0.000025);
       float sBow = halfL - y;
       float sStern = -halfL - y;
       float qBow = sBow - advAft;
@@ -995,13 +1163,13 @@
       float ridgeOut = 0.0;
 
       float hullHW = hullHalfWidthAt(y, halfL, halfW);
-      float insideHull = (abs(y) <= halfL && absX <= hullHW) ? 1.0 : 0.0;
+      float insideHull = smoothstep(halfL + 0.014, halfL - 0.014, abs(y)) * smoothstep(hullHW + 0.012, hullHW - 0.012, absX);
 
       // ---------------------------------------------------------
       // 1. V-Wake (Kelvin Divergent Arms / ハの字波)
       // ---------------------------------------------------------
       float vInt = uV2.z;
-      if (vInt > 0.001 && flowDrive > 0.001 && sBow > -0.03) {
+      if (vInt > 0.001 && flowDrive > 0.001 && sBow > -0.045) {
         float tanA = tan(clamp(uV1.x, 0.05, 0.96));
         float maxW = max(0.02, uV1.y);
         float satD = max(0.04, uV1.z);
@@ -1013,120 +1181,127 @@
         float linSpread = pS * tanA;
         float satBlend = smoothstep(0.0, satD, pS);
         float armOffset = mix(linSpread, maxW * (1.0 - exp(-pS / satD)), satBlend);
-        float armX = halfW * 0.34 + min(armOffset, maxW);
+        float armX = halfW * 0.34 + softMin(armOffset, maxW, 0.06);
 
-        float dSigned = absX - armX;
-        float effThick = thick * (0.46 + 0.55 * smoothstep(0.0, 0.42, pS));
-        float armWidth = (dSigned > 0.0) ? (effThick * 0.50) : (effThick * 1.02);
-        float armCore = exp(-(dSigned * dSigned) / max(0.000016, armWidth * armWidth));
+        float effThick = thick * (0.48 + 0.55 * smoothstep(0.0, 0.44, pS));
+        float vWarp = (vnoise(ROT_2 * vec2(softAbsX * 14.0, qBow * 9.5) + vec2(11.4, 27.8)) - 0.5) * effThick * 0.42;
+        float dSigned = softAbsX - armX + vWarp;
+        float armWidth = mix(effThick * 1.06, effThick * 0.54, smoothstep(-effThick * 0.48, effThick * 0.48, dSigned));
+        float armCore = exp(-(dSigned * dSigned) / max(0.000020, armWidth * armWidth));
 
         // Echelon wavelets advected strictly 1:1 with ocean scroll
-        float feather = 0.5 + 0.5 * sin((qBow - absX * 0.82) * 46.0);
-        float armFade = exp(-pS / decayD) * smoothstep(-0.012, 0.028, sBow);
+        float feather = 0.5 + 0.5 * sin((qBow - softAbsX * 0.82) * 44.0);
+        float armFade = exp(-pS / decayD) * smoothstep(-0.036, 0.044, sBow);
 
         vec2 vQ = vec2(x * 26.0, qBow * 24.0);
-        float vTex = wakeFoamTex(vQ);
-        float vLace = smoothstep(0.38, 0.80, vTex);
-        float vNoiseMod = mix(smoothstep(0.18, 0.70, vTex), vLace, vNoiseAmt);
+        float vTex = wakeFoamTex(vQ, pxScr * 26.0);
+        float vLace = smoothstep(0.32, 0.84, vTex);
+        float vNoiseMod = mix(smoothstep(0.14, 0.74, vTex), vLace, vNoiseAmt);
 
         float vWave = armCore * armFade * (0.58 + 0.42 * feather * feather) * (1.0 - insideHull * 0.85);
         subOut += vWave * vInt * flowDrive * 0.24;
         foamOut += vWave * vNoiseMod * waveCrestMod * vInt * flowDrive * 0.88;
-        ridgeOut = max(ridgeOut, vWave * vInt * flowDrive);
+        ridgeOut = 1.0 - (1.0 - ridgeOut) * (1.0 - clamp(vWave * vInt * flowDrive, 0.0, 1.0));
 
-        float dArm2 = abs(absX - armX * 0.72);
-        float arm2 = exp(-(dArm2 * dArm2) / max(0.000014, (effThick * 0.52) * (effThick * 0.52))) * armFade * (1.0 - insideHull * 0.90);
-        foamOut += arm2 * smoothstep(0.46, 0.84, vTex) * waveCrestMod * vInt * flowDrive * 0.40;
+        float dArm2 = softAbsX - armX * 0.72 + vWarp * 0.65;
+        float arm2 = exp(-(dArm2 * dArm2) / max(0.000018, (effThick * 0.56) * (effThick * 0.56))) * armFade * (1.0 - insideHull * 0.90);
+        foamOut += arm2 * smoothstep(0.40, 0.86, vTex) * waveCrestMod * vInt * flowDrive * 0.40;
       }
 
       // ---------------------------------------------------------
       // 2. Center Prop Wash / Screw Stream (中央スクリュー流)
       // ---------------------------------------------------------
       float propInt = uPropBow.x;
-      if (propInt > 0.001 && flowDrive > 0.001 && sStern > -0.04) {
+      if (propInt > 0.001 && flowDrive > 0.001 && sStern > -0.045) {
         float pBaseW = max(0.004, uV2.w);
         float pNoiseAmt = uPropBow.y;
         float pDecayD = max(0.05, uPropBow.z);
 
         float pS = max(0.0, sStern);
-        float pSpread = pBaseW * (0.78 + 0.86 * sqrt(pS + 0.012));
+        float pSpread = pBaseW * (0.78 + 0.86 * sqrt(pS + 0.016));
         float distRatio = clamp(pS / max(0.18, pDecayD * 0.58), 0.0, 1.0);
 
         // Organic meandering locked 1:1 to ocean scroll
-        float meander = (vnoise(vec2(1.9, qStern * 4.2)) - 0.5) * pSpread * 0.46 * smoothstep(0.0, 0.22, pS);
+        float meander = (vnoise(vec2(1.9, qStern * 4.2 + 7.1)) - 0.5) * pSpread * 0.50 * smoothstep(0.0, 0.24, pS);
         float px = x - meander;
-        float absPx = abs(px);
+        float absPx = sqrt(px * px + 0.000016);
 
-        float pCore = exp(-(px * px) / max(0.00003, pSpread * pSpread));
-        float edgeDist = abs(absPx - pSpread * 0.76);
-        float shearEdges = exp(-(edgeDist * edgeDist) / max(0.000016, (pSpread * 0.25) * (pSpread * 0.25)));
-        float pFade = exp(-pS / pDecayD) * smoothstep(-0.025, 0.02, sStern);
+        float pCore = exp(-(px * px) / max(0.000034, pSpread * pSpread));
+        float edgeDist = absPx - pSpread * 0.76;
+        float shearEdges = exp(-(edgeDist * edgeDist) / max(0.000020, (pSpread * 0.28) * (pSpread * 0.28)));
+        float pFade = exp(-pS / pDecayD) * smoothstep(-0.040, 0.036, sStern);
 
-        // Exact 1:1 ocean-locked advection across ALL octaves (zero slipping or jumping)
-        float streakFine = vnoise(vec2(px * 145.0, qStern * 14.0));
-        float streakMid  = vnoise(vec2(px * 66.0,  qStern * 7.2));
-        float cellWeb    = 1.0 - abs(vnoise(ROT_3 * vec2(px * 42.0, qStern * 22.0)) * 2.0 - 1.0);
-        float microSpeck = vnoise(vec2(px * 215.0, qStern * 40.0));
+        // Exact 1:1 ocean-locked advection across ALL octaves (anti-moire faded)
+        float lpPropFine = lpFade(145.0, pxScr, 0.16, 0.44);
+        float lpPropSpeck = lpFade(215.0, pxScr, 0.14, 0.38);
+        float streakFine = mix(0.5, vnoise(vec2(px * 145.0 + 13.7, qStern * 14.0 + 5.3)), lpPropFine);
+        float streakMid  = vnoise(vec2(px * 66.0 + 29.1, qStern * 7.2 + 19.8));
+        float cellWeb    = clamp(1.0 - smoothAbs(vnoise(ROT_3 * vec2(px * 42.0, qStern * 22.0) + vec2(37.4, 11.2)) * 2.0 - 1.0, 0.22) / 0.804, 0.0, 1.0);
+        float microSpeck = mix(0.5, vnoise(vec2(px * 215.0 + 47.2, qStern * 40.0 + 23.6)), lpPropSpeck);
 
-        float nearChurn  = smoothstep(0.20, 0.66, cellWeb * 0.46 + streakMid * 0.32 + microSpeck * 0.28);
-        float farStreaks = smoothstep(0.45, 0.80, streakFine * 0.50 + streakMid * 0.26 + (cellWeb * cellWeb) * 0.38);
-        float jetTex = mix(nearChurn, farStreaks, smoothstep(0.06, 0.62, distRatio));
-        float pNoiseMod = mix(smoothstep(0.18, 0.68, cellWeb * 0.72 + streakFine * 0.28), jetTex, pNoiseAmt);
+        float nearChurn  = smoothstep(0.18, 0.72, cellWeb * 0.46 + streakMid * 0.32 + microSpeck * 0.28);
+        float farStreaks = smoothstep(0.40, 0.84, streakFine * 0.50 + streakMid * 0.26 + (cellWeb * cellWeb) * 0.38);
+        float jetTex = mix(nearChurn, farStreaks, smoothstep(0.06, 0.66, distRatio));
+        float pNoiseMod = mix(smoothstep(0.16, 0.72, cellWeb * 0.72 + streakFine * 0.28), jetTex, pNoiseAmt);
 
         float propEnv = (pCore * mix(0.95, 0.68, distRatio) + shearEdges * 0.38) * pFade * flowDrive * propInt;
         subOut += propEnv * mix(0.58, 0.22, distRatio) * (0.62 + 0.38 * streakMid);
         foamOut += propEnv * pNoiseMod * mix(0.88, 1.0, waveCrestMod) * 1.02;
-        ridgeOut = max(ridgeOut, propEnv * 0.75);
+        ridgeOut = 1.0 - (1.0 - ridgeOut) * (1.0 - clamp(propEnv * 0.75, 0.0, 1.0));
       }
 
       // ---------------------------------------------------------
       // 3. Bow Spray (船首のしぶき)
       // ---------------------------------------------------------
       float bowInt = uBowSide.y;
-      if (bowInt > 0.001 && flowDrive > 0.001 && abs(y - halfL) < 0.24) {
+      if (bowInt > 0.001 && flowDrive > 0.001 && abs(y - halfL) < 0.25) {
         float bW = max(0.006, uPropBow.w);
         float bNoiseAmt = uBowSide.x;
 
         float bowCurveY = halfL - (x * x) * tailScale / max(0.008, bW * 1.08);
-        float dBow = y - bowCurveY;
-        float bowTrailW = (dBow < 0.0) ? (bW * 0.44 * tailScale) : (bW * 0.24);
-        float bowBand = exp(-(dBow * dBow) / max(0.000018, bowTrailW * bowTrailW));
-        float bowLat = exp(-(x * x) / max(0.00006, (bW * 1.62) * (bW * 1.62)));
-        float bowFrontTrim = smoothstep(-0.045 * tailScale, 0.006, dBow + bW * 0.48);
+        float bWarp = (vnoise(vec2(x * 22.0 + 7.3, qBow * 14.0 + 3.1)) - 0.5) * bW * 0.34;
+        float dBow = (y - bowCurveY) + bWarp;
+        float bowTrailW = mix(bW * 0.46 * tailScale, bW * 0.26, smoothstep(-bW * 0.30, bW * 0.30, dBow));
+        float bowBand = exp(-(dBow * dBow) / max(0.000022, bowTrailW * bowTrailW));
+        float bowLat = exp(-(x * x) / max(0.000065, (bW * 1.66) * (bW * 1.66)));
+        float bowFrontTrim = smoothstep(-0.060 * tailScale, 0.014, dBow + bW * 0.52);
+        float bowBoxFade = smoothstep(0.25, 0.14, abs(y - halfL));
 
         vec2 bQ = vec2(x * 34.0, qBow * 26.0);
-        float bTex = wakeFoamTex(bQ);
-        float bSpeck = vnoise(vec2(bQ.x * 2.8, bQ.y * 2.2));
-        float bLace = smoothstep(0.32, 0.76, bTex * 0.78 + bSpeck * 0.28);
-        float bNoiseMod = mix(smoothstep(0.16, 0.64, bTex), bLace, bNoiseAmt);
+        float bTex = wakeFoamTex(bQ, pxScr * 34.0);
+        float bSpeck = mix(0.5, vnoise(vec2(bQ.x * 2.8 + 15.1, bQ.y * 2.2 + 27.4)), lpFade(95.0, pxScr, 0.14, 0.40));
+        float bLace = smoothstep(0.28, 0.80, bTex * 0.78 + bSpeck * 0.28);
+        float bNoiseMod = mix(smoothstep(0.14, 0.68, bTex), bLace, bNoiseAmt);
 
-        float bowMask = bowBand * bowLat * bowFrontTrim * flowDrive * bowInt;
+        float bowMask = bowBand * bowLat * bowFrontTrim * bowBoxFade * flowDrive * bowInt;
         subOut += bowMask * 0.34;
         foamOut += bowMask * bNoiseMod * (0.72 + 0.38 * waveCrestMod) * 1.08;
-        ridgeOut = max(ridgeOut, bowMask * 0.9);
+        ridgeOut = 1.0 - (1.0 - ridgeOut) * (1.0 - clamp(bowMask * 0.9, 0.0, 1.0));
       }
 
       // ---------------------------------------------------------
       // 4. Hull Side Foam (船体側面の泡)
       // ---------------------------------------------------------
-      if (uSideIntensity > 0.001 && flowDrive > 0.001 && abs(y) <= halfL + 0.045 * tailScale) {
+      if (uSideIntensity > 0.001 && flowDrive > 0.001 && abs(y) <= halfL + 0.060 * tailScale) {
         float sW = max(0.003, uBowSide.z);
         float sNoiseAmt = uBowSide.w;
 
         float aftBuild = smoothstep(halfL, -halfL, y);
-        float effSW = sW * (0.72 + 0.58 * aftBuild);
-        float dSide = abs(absX - hullHW);
-        float sideBand = exp(-(dSide * dSide) / max(0.000012, effSW * effSW));
-        float lenMask = smoothstep(-halfL - 0.032 * tailScale, -halfL + 0.018, y) * smoothstep(halfL + 0.018, halfL - 0.012, y);
-        float outBias = mix(0.16, 1.0, smoothstep(-0.004, 0.005, absX - hullHW));
+        float effSW = sW * (0.74 + 0.60 * aftBuild);
+        float sWarp = (vnoise(vec2(x * 32.0 + 19.7, qBow * 12.0 + 8.3)) - 0.5) * effSW * 0.38;
+        float sdSide = (absX - hullHW) + sWarp;
+        float sideBand = exp(-(sdSide * sdSide) / max(0.000016, effSW * effSW));
+        float lenMask = smoothstep(-halfL - 0.048 * tailScale, -halfL + 0.022, y) * smoothstep(halfL + 0.026, halfL - 0.016, y);
+        float sideBoxFade = smoothstep(halfL + 0.060 * tailScale, halfL + 0.020 * tailScale, abs(y));
+        float outBias = mix(0.14, 1.0, smoothstep(-0.008, 0.009, absX - hullHW));
 
         vec2 sQ = vec2(x * 58.0, qBow * 22.0);
-        float sTex = wakeFoamTex(sQ);
-        float sStreak = vnoise(vec2(sQ.x * 2.1, sQ.y * 0.65));
-        float sLace = smoothstep(0.38, 0.80, sTex * 0.68 + sStreak * 0.42);
-        float sNoiseMod = mix(smoothstep(0.18, 0.66, sTex), sLace, sNoiseAmt);
+        float sTex = wakeFoamTex(sQ, pxScr * 58.0);
+        float sStreak = mix(0.5, vnoise(vec2(sQ.x * 2.1 + 33.4, sQ.y * 0.65 + 11.9)), lpFade(122.0, pxScr, 0.14, 0.40));
+        float sLace = smoothstep(0.32, 0.84, sTex * 0.68 + sStreak * 0.42);
+        float sNoiseMod = mix(smoothstep(0.16, 0.72, sTex), sLace, sNoiseAmt);
 
-        float sideMask = sideBand * lenMask * outBias * flowDrive * uSideIntensity;
+        float sideMask = sideBand * lenMask * sideBoxFade * outBias * flowDrive * uSideIntensity;
         subOut += sideMask * 0.26;
         foamOut += sideMask * sNoiseMod * waveCrestMod * 0.96;
       }
@@ -1181,6 +1356,8 @@
       float t = uView.z;
       float scale = uView.w;
       float minDim = min(res.x, res.y);
+      float pxScr = 1.0 / max(1.0, minDim);
+      float pxWorld = scale * pxScr;
       vec2 centered = (gl_FragCoord.xy - 0.5 * res) / minDim;
 
       // Rotate screen coordinate into ship-local frame (uShip.z uses 0°=UP basis; CPU shifts -90° so UI 0°=LEFT)
@@ -1201,7 +1378,7 @@
       // World sampling position locked to ocean scroll (in screen-units * scale)
       vec2 worldPos = (centered + uScrolls.xy) * scale;
       vec2 macro = macroVariation(worldPos, t);
-      float streak = computeCurrentStreaks(worldPos, shipFwd, shipRight, t);
+      float streak = computeCurrentStreaks(worldPos, shipFwd, shipRight, t, pxWorld);
       float macroTint = mix(0.5, clamp(macro.x * 0.78 + streak * 0.22, 0.0, 1.0), clamp(macroAmt, 0.0, 2.0));
       float windEnergy = mix(0.5, macro.y, clamp(macroAmt * 0.85, 0.0, 1.5));
       float slickCalm = smoothstep(0.55, 0.90, streak) * clamp(macroAmt, 0.0, 1.5);
@@ -1212,24 +1389,29 @@
       float flowDrive = smoothstep(0.015, 0.34, effFlow) * clamp(0.28 + effFlow * 0.88, 0.0, 1.55);
       float tailScale = 1.0 + clamp(effFlow * 0.45, 0.0, 1.05);
 
-      // Ocean height & finite-difference normal
-      float eps = clamp(0.018 * (scale / 14.0), 0.012, 0.055);
-      float h  = oceanHeight(worldPos, t, windEnergy);
-      float hx = oceanHeight(worldPos + vec2(eps, 0.0), t, windEnergy);
-      float hy = oceanHeight(worldPos + vec2(0.0, eps), t, windEnergy);
-      vec2 oceanSlope = vec2(h - hx, h - hy) / eps;
+      // Ocean height & symmetric 4-tap central-difference normal
+      float eps = clamp(max(0.024 * (scale / 14.0), pxWorld * 1.85), 0.018, 0.11);
+      float hxp = oceanHeight(worldPos + vec2(eps, 0.0), t, windEnergy, pxWorld);
+      float hxm = oceanHeight(worldPos - vec2(eps, 0.0), t, windEnergy, pxWorld);
+      float hyp = oceanHeight(worldPos + vec2(0.0, eps), t, windEnergy, pxWorld);
+      float hym = oceanHeight(worldPos - vec2(0.0, eps), t, windEnergy, pxWorld);
+      float h = (hxp + hxm + hyp + hym) * 0.25;
+      vec2 oceanSlope = vec2(hxm - hxp, hym - hyp) / (2.0 * eps);
 
       // True 3D wake height & normal perturbation rotated back into screen/world XY
-      float wEps = 0.0042;
-      float wh  = wakeWaveHeight(shipCoord, advAft, flowDrive, tailScale);
-      float whx = wakeWaveHeight(shipCoord + vec2(wEps, 0.0), advAft, flowDrive, tailScale);
-      float why = wakeWaveHeight(shipCoord + vec2(0.0, wEps), advAft, flowDrive, tailScale);
-      vec2 wakeSlopeLocal = vec2(wh - whx, wh - why) / wEps;
+      float wEps = clamp(max(0.0055, pxScr * 2.2), 0.0055, 0.016);
+      float whxp = wakeWaveHeight(shipCoord + vec2(wEps, 0.0), advAft, flowDrive, tailScale);
+      float whxm = wakeWaveHeight(shipCoord - vec2(wEps, 0.0), advAft, flowDrive, tailScale);
+      float whyp = wakeWaveHeight(shipCoord + vec2(0.0, wEps), advAft, flowDrive, tailScale);
+      float whym = wakeWaveHeight(shipCoord - vec2(0.0, wEps), advAft, flowDrive, tailScale);
+      float wh = (whxp + whxm + whyp + whym) * 0.25;
+      vec2 wakeSlopeLocal = vec2(whxm - whxp, whym - whyp) / (2.0 * wEps);
       vec2 wakeSlopeWorld = (shipRight * wakeSlopeLocal.x + shipFwd * wakeSlopeLocal.y) * 1.45;
 
-      vec2 microSlope = microCapillarySlope(worldPos, t, scale);
-      float reliefScale = mix(0.29, 0.44, windEnergy) * (1.0 - slickCalm * 0.14);
-      vec3 N = normalize(vec3((oceanSlope + microSlope) * reliefScale + wakeSlopeWorld, 1.0));
+      vec2 microSlope = microCapillarySlope(worldPos, t, pxWorld);
+      float reliefScale = mix(0.28, 0.42, windEnergy) * (1.0 - slickCalm * 0.14);
+      vec2 softOceanSlope = oceanSlope / (1.0 + 0.06 * length(oceanSlope));
+      vec3 N = normalize(vec3((softOceanSlope + microSlope) * reliefScale + wakeSlopeWorld, 1.0));
 
       vec3 V = vec3(0.0, 0.0, 1.0);
       vec3 L = normalize(uSunDir);
@@ -1237,17 +1419,17 @@
 
       float NdotL = max(dot(N, L), 0.0);
       float NdotV = max(dot(N, V), 0.0);
-      float slopeMag = length(oceanSlope);
+      float slopeMag = length(softOceanSlope);
 
       // Height normalization for depth/color blending (ocean + wake ridge elevation)
       float denom = max(0.36, uWave.x * 0.92 + uWave.z * 0.25 + 0.14);
       float heightNorm = clamp((h + wh * 16.0) / denom, 0.0, 1.28);
 
       // Gate wake foam by ocean height/slope so wave troughs stay dark and crests sparkle
-      float waveCrestMod = mix(0.36, 1.24, smoothstep(0.10, 0.84, heightNorm + slopeMag * 0.24));
+      float waveCrestMod = mix(0.36, 1.24, smoothstep(0.08, 0.86, heightNorm + slopeMag * 0.22));
 
       // Evaluate 4-part ship wake foam & subsurface aerated plume
-      vec3 wake = computeShipWakes(shipCoord, advAft, flowDrive, tailScale, waveCrestMod);
+      vec3 wake = computeShipWakes(shipCoord, advAft, flowDrive, tailScale, waveCrestMod, pxScr);
       float wakeFoam = wake.x;
       float wakeSub  = wake.y;
       float wakeRidge = wake.z;
@@ -1255,7 +1437,7 @@
       // Depth-based water color gradient: shallow / deep / seabed
       float depth = max(0.05, uColorsDepth.x);
       float shallowVis = exp(-depth * 0.36);
-      float seabedPattern = 0.72 + 0.28 * vnoise(ROT_2 * (worldPos * 0.45));
+      float seabedPattern = 0.72 + 0.28 * vnoise(ROT_2 * (worldPos * 0.45) + vec2(3.7, 15.2));
       vec3 seabedCol = uSeabedColor * seabedPattern;
 
       vec3 deepBase = mix(
@@ -1268,8 +1450,8 @@
         uShallowColor * mix(1.0, 1.20, clamp(macroAmt * 0.65, 0.0, 1.0)),
         1.0 - macroTint * 0.45
       );
-      vec3 bodyCol = mix(deepBase, shallowBase, clamp(shallowVis * 0.72 + smoothstep(0.42, 0.94, heightNorm) * 0.65, 0.0, 1.0));
-      bodyCol = mix(bodyCol, seabedCol, clamp(shallowVis * 0.42 * (1.0 - smoothstep(0.25, 0.90, heightNorm)), 0.0, 0.55));
+      vec3 bodyCol = mix(deepBase, shallowBase, clamp(shallowVis * 0.72 + smoothstep(0.40, 0.96, heightNorm) * 0.65, 0.0, 1.0));
+      bodyCol = mix(bodyCol, seabedCol, clamp(shallowVis * 0.42 * (1.0 - smoothstep(0.24, 0.92, heightNorm)), 0.0, 0.55));
       bodyCol = mix(bodyCol, bodyCol * vec3(0.92, 1.05, 1.06), slickCalm * 0.24);
 
       // Integrate subsurface aerated turquoise water inside ship wake (eliminates flat smoke!)
@@ -1278,16 +1460,16 @@
 
       // Oblique lighting, shadows & trough AO
       float sunElevFactor = clamp(L.z, 0.10, 1.0);
-      float shadowMask = smoothstep(0.06, 0.92, NdotL);
+      float shadowMask = smoothstep(0.02, 0.96, NdotL);
       float lighting = mix(mix(0.26, 0.52, sunElevFactor), 1.22, shadowMask);
-      float troughRaw = mix(0.66, 1.06, smoothstep(0.08, 0.68, heightNorm));
+      float troughRaw = mix(0.66, 1.06, smoothstep(0.06, 0.72, heightNorm));
       float troughAO = max(0.18, mix(1.0, troughRaw, clamp(aoAmt, 0.0, 2.0)));
       vec3 col = bodyCol * lighting * troughAO * mix(vec3(0.80, 0.88, 0.98), uSunColor, 0.46);
 
       // Subsurface crest glow (ocean swells + Kelvin/bow ridges)
       vec3 sssDir = normalize(L - N * 0.62);
       float sss = pow(max(dot(V, -sssDir), 0.0), 3.0);
-      col += mix(uShallowColor, uSunColor, 0.22) * sss * sssStr * (smoothstep(0.35, 0.90, heightNorm) * 0.30 + wakeRidge * 0.16);
+      col += mix(uShallowColor, uSunColor, 0.22) * sss * sssStr * (smoothstep(0.32, 0.92, heightNorm) * 0.30 + wakeRidge * 0.16);
 
       // Fresnel sky reflection
       vec3 skyCol = mix(vec3(0.24, 0.48, 0.72), uSunColor * 0.66 + vec3(0.16, 0.22, 0.30), 0.40);
@@ -1297,15 +1479,16 @@
       // Specular glints (catches both ocean ripples and Kelvin/bow/prop wake slopes!)
       float NdotH = max(dot(N, H), 0.0);
       float expBroad = 24.0 * mix(0.55, 1.65, clamp((specShp - 0.3) / 2.2, 0.0, 1.0));
-      float expTight = 220.0 * specShp;
-      float glint = (pow(NdotH, expBroad) * 0.22 + pow(NdotH, expTight) * 1.65) * mix(1.42, 0.86, sunElevFactor) * specStr;
-      col += uSunColor * glint * (0.72 + 0.48 * smoothstep(0.18, 0.85, heightNorm) + wakeRidge * 0.42);
+      float expTight = 200.0 * specShp;
+      float glint = (pow(NdotH, expBroad) * 0.22 + pow(NdotH, expTight) * 1.55) * mix(1.42, 0.86, sunElevFactor) * specStr;
+      col += uSunColor * glint * (0.72 + 0.48 * smoothstep(0.16, 0.88, heightNorm) + wakeRidge * 0.42);
 
-      // Global floating ocean foam (lace netting)
+      // Global floating ocean foam (lace netting, anti-moire attenuated)
       float globalFoam = 0.0;
       if (uWave.w > 0.001) {
-        float crestZone = smoothstep(0.46, 0.80, heightNorm + slopeMag * 0.14 + (windEnergy - 0.5) * 0.10);
-        float lace = computeLacePattern(worldPos * max(0.35, uWave.y * 0.9), t);
+        float crestZone = smoothstep(0.44, 0.84, heightNorm + slopeMag * 0.14 + (windEnergy - 0.5) * 0.10);
+        float foamScale = max(0.35, uWave.y * 0.9);
+        float lace = computeLacePattern(worldPos * foamScale, t, pxWorld * foamScale);
         globalFoam = clamp(crestZone * lace * uWave.w, 0.0, 1.0);
       }
 
@@ -1315,7 +1498,7 @@
         vec3 foamDeepTint = mix(uDeepColor * 1.35 + vec3(0.14, 0.24, 0.30), uShallowColor * 0.92, 0.55);
         vec3 foamShadow = mix(foamDeepTint, uSunColor * 0.55, 0.22);
         vec3 foamSunlit = mix(vec3(0.92, 0.97, 0.99), uSunColor, 0.36);
-        float foamLit = smoothstep(0.10, 0.88, NdotL) * mix(0.62, 1.08, smoothstep(0.08, 0.80, heightNorm));
+        float foamLit = smoothstep(0.08, 0.90, NdotL) * mix(0.62, 1.08, smoothstep(0.06, 0.82, heightNorm));
         vec3 foamCol = mix(foamShadow, foamSunlit, clamp(foamLit, 0.0, 1.0));
         // Subtle wet sparkle on sunlit wake foam crests
         foamCol += uSunColor * pow(NdotH, 36.0 * specShp) * 0.35 * specStr * wakeFoam;
@@ -1327,11 +1510,12 @@
       float halfL = max(0.01, uShip.x * 0.5);
       float halfW = max(0.004, uShip.y * 0.5);
       float hHW = hullHalfWidthAt(shipCoord.y, halfL, halfW);
-      if (abs(shipCoord.y) < halfL + 0.02 && abs(shipCoord.x) < hHW + 0.03) {
+      if (abs(shipCoord.y) < halfL + 0.035 && abs(shipCoord.x) < hHW + 0.045) {
         float dHullX = max(0.0, abs(shipCoord.x) - hHW);
         float dHullY = max(0.0, abs(shipCoord.y) - halfL);
         float dHull = length(vec2(dHullX, dHullY));
-        float shadow = exp(-(dHull * dHull) / 0.00028);
+        float shadowBoxFade = smoothstep(halfL + 0.035, halfL + 0.006, abs(shipCoord.y)) * smoothstep(hHW + 0.045, hHW + 0.010, abs(shipCoord.x));
+        float shadow = exp(-(dHull * dHull) / 0.00032) * shadowBoxFade;
         col *= 1.0 - shadow * 0.22;
       }
 
@@ -1341,7 +1525,7 @@
       col *= 1.0 - smoothstep(0.54, 0.94, length(vUv - 0.5)) * 0.06;
 
       // Placement guide overlay (drawn crisp on top after tone-mapping)
-      col = applyHullGuide(col, shipCoord, 1.0 / minDim);
+      col = applyHullGuide(col, shipCoord, pxScr);
 
       gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
     }
@@ -1351,6 +1535,9 @@
     (function () {
       'use strict';
 
+      // Version rule (MAJOR.MINOR): increment MINOR on fixes/tweaks/UI polish;
+      // increment MAJOR and reset MINOR to 0 on drastic architectural or engine overhauls.
+      const APP_VERSION = 'v1.1';
       const STORAGE_KEY = 'ocean_wake_app_v5';
       const IDLE_HIDE_MS = 5000;
 
@@ -1622,30 +1809,77 @@
         return [parseInt(c.slice(0, 2), 16) / 255, parseInt(c.slice(2, 4), 16) / 255, parseInt(c.slice(4, 6), 16) / 255];
       }
 
-      function loadParams() {
+      const HISTORY_STORAGE_KEY = 'ocean_wake_history_v1';
+      const MAX_HISTORY = 5;
+
+      // Accepts any appVersion (or missing appVersion) and falls back to defaults for missing keys.
+      function sanitizeParams(p) {
         const out = Object.assign({}, DEFAULT_PARAMS);
+        if (!p || typeof p !== 'object') return out;
+        if (p.guideEnabled !== undefined) out.guideEnabled = Boolean(p.guideEnabled);
+        for (const d of ALL_NUMERIC_DEFS) {
+          if (p[d.key] !== undefined) out[d.key] = clampNum(p[d.key], d.min, d.max, DEFAULT_PARAMS[d.key]);
+        }
+        ['shallowColor', 'deepColor', 'seabedColor', 'sunColor'].forEach((ck) => {
+          if (p[ck]) out[ck] = normalizeHex(p[ck], DEFAULT_PARAMS[ck]);
+        });
+        if (p.shipOffsetX !== undefined) out.shipOffsetX = clampNum(p.shipOffsetX, -1.5, 1.5, 0);
+        if (p.shipOffsetY !== undefined) out.shipOffsetY = clampNum(p.shipOffsetY, -1.5, 1.5, 0);
+        return out;
+      }
+
+      function loadParams() {
         try {
           const raw = localStorage.getItem(STORAGE_KEY);
-          if (!raw) return out;
-          const p = JSON.parse(raw);
-          out.guideEnabled = Boolean(p.guideEnabled);
-          for (const d of ALL_NUMERIC_DEFS) {
-            if (p[d.key] !== undefined) out[d.key] = clampNum(p[d.key], d.min, d.max, DEFAULT_PARAMS[d.key]);
-          }
-          ['shallowColor', 'deepColor', 'seabedColor', 'sunColor'].forEach((ck) => {
-            if (p[ck]) out[ck] = normalizeHex(p[ck], DEFAULT_PARAMS[ck]);
-          });
-          if (p.shipOffsetX !== undefined) out.shipOffsetX = clampNum(p.shipOffsetX, -1.5, 1.5, 0);
-          if (p.shipOffsetY !== undefined) out.shipOffsetY = clampNum(p.shipOffsetY, -1.5, 1.5, 0);
-        } catch (_) {}
-        return out;
+          if (!raw) return Object.assign({}, DEFAULT_PARAMS);
+          return sanitizeParams(JSON.parse(raw));
+        } catch (_) {
+          return Object.assign({}, DEFAULT_PARAMS);
+        }
       }
 
       function persistParams() {
         try { localStorage.setItem(STORAGE_KEY, JSON.stringify(params)); } catch (_) {}
       }
 
+      function loadHistory() {
+        try {
+          const raw = localStorage.getItem(HISTORY_STORAGE_KEY);
+          if (!raw) return [];
+          const arr = JSON.parse(raw);
+          if (!Array.isArray(arr)) return [];
+          return arr.slice(0, MAX_HISTORY).map((item, i) => {
+            const now = Date.now();
+            return {
+              id: (item && typeof item.id === 'string' && item.id) ? item.id : ('h_' + now + '_' + i),
+              savedAt: (item && Number.isFinite(Number(item.savedAt))) ? Number(item.savedAt) : now,
+              presetKey: (item && typeof item.presetKey === 'string' && PRESETS[item.presetKey]) ? item.presetKey : 'deepOcean',
+              params: sanitizeParams(item && item.params)
+            };
+          });
+        } catch (_) {
+          return [];
+        }
+      }
+
+      function saveHistory(list) {
+        try { localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(list.slice(0, MAX_HISTORY))); } catch (_) {}
+      }
+
+      function formatHistoryLabel(entry) {
+        const dt = new Date(entry.savedAt);
+        const hh = String(dt.getHours()).padStart(2, '0');
+        const mm = String(dt.getMinutes()).padStart(2, '0');
+        const sp = Number(entry.params.shipSpeed).toFixed(2).replace(/\.?0+$/, '');
+        const hDeg = Math.max(-180, Math.min(180, Math.round(entry.params.shipHeading)));
+        const hPrefix = hDeg > 0 ? '+' : '';
+        return hh + ':' + mm + ' 船速' + (sp || '0') + ' ' + hPrefix + hDeg + '°';
+      }
+
       const params = loadParams();
+      let activePresetKey = 'deepOcean';
+      let historyEntries = loadHistory();
+      let selectedHistoryId = null;
 
       // Build dual slider + numeric rows dynamically
       const controlRefs = {};
@@ -1770,6 +2004,11 @@
       const btnSave = document.getElementById('btn-save');
       const btnReset = document.getElementById('btn-reset');
       const btnJson = document.getElementById('btn-json');
+      const appVersionBadge = document.getElementById('app-version-badge');
+      if (appVersionBadge) appVersionBadge.textContent = APP_VERSION;
+      const historyTitle = document.getElementById('history-title');
+      const historyStrip = document.getElementById('history-strip');
+      const btnHistoryOverwrite = document.getElementById('btn-history-overwrite');
 
       let toastTimer = null;
       function showToast(msg) {
@@ -1866,6 +2105,7 @@
           params.guideEnabled = keepGuide;
           params.shipOffsetX = keepOffX;
           params.shipOffsetY = keepOffY;
+          activePresetKey = key;
           presetBtns.forEach((b) => b.classList.toggle('active', b === btn));
           syncUI(null);
           persistParams();
@@ -1883,10 +2123,111 @@
         });
       });
 
+      // History rendering & actions (FIFO max 5)
+      function renderHistory() {
+        historyTitle.textContent = '保存履歴（直近' + historyEntries.length + '/' + MAX_HISTORY + '件）';
+        const hasSelected = Boolean(selectedHistoryId && historyEntries.some((e) => e.id === selectedHistoryId));
+        btnHistoryOverwrite.hidden = !hasSelected;
+        historyStrip.innerHTML = '';
+
+        if (historyEntries.length === 0) {
+          const empty = document.createElement('span');
+          empty.className = 'history-empty';
+          empty.textContent = '「保存」を押すと現在の全設定を最大5件まで記録します';
+          historyStrip.appendChild(empty);
+          return;
+        }
+
+        historyEntries.forEach((entry, idx) => {
+          const chip = document.createElement('div');
+          chip.className = 'history-chip' + (entry.id === selectedHistoryId ? ' selected' : '');
+          chip.setAttribute('role', 'button');
+          chip.setAttribute('tabindex', '0');
+
+          const numSpan = document.createElement('span');
+          numSpan.className = 'history-slot-num';
+          numSpan.textContent = String(idx + 1);
+
+          const swatch = document.createElement('span');
+          swatch.className = 'history-swatch';
+          swatch.style.backgroundColor = entry.params.shallowColor;
+
+          const labelSpan = document.createElement('span');
+          labelSpan.textContent = formatHistoryLabel(entry);
+
+          const delBtn = document.createElement('button');
+          delBtn.type = 'button';
+          delBtn.className = 'history-del-btn';
+          delBtn.setAttribute('aria-label', '履歴' + (idx + 1) + 'を削除');
+          delBtn.textContent = '✕';
+          delBtn.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            historyEntries = historyEntries.filter((it) => it.id !== entry.id);
+            if (selectedHistoryId === entry.id) selectedHistoryId = null;
+            saveHistory(historyEntries);
+            renderHistory();
+            showToast('履歴を削除しました');
+            resetIdleTimer();
+          });
+
+          const applyEntry = () => {
+            Object.assign(params, sanitizeParams(entry.params));
+            activePresetKey = entry.presetKey || 'deepOcean';
+            selectedHistoryId = entry.id;
+            presetBtns.forEach((b) => b.classList.toggle('active', b.getAttribute('data-preset') === activePresetKey));
+            syncUI(null);
+            persistParams();
+            renderHistory();
+            showToast('履歴 #' + (idx + 1) + ' を適用しました');
+            resetIdleTimer();
+          };
+          chip.addEventListener('click', applyEntry);
+          chip.addEventListener('keydown', (ev) => {
+            if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); applyEntry(); }
+          });
+
+          chip.appendChild(numSpan);
+          chip.appendChild(swatch);
+          chip.appendChild(labelSpan);
+          chip.appendChild(delBtn);
+          historyStrip.appendChild(chip);
+        });
+      }
+
+      btnHistoryOverwrite.addEventListener('click', () => {
+        if (!selectedHistoryId) return;
+        const now = Date.now();
+        historyEntries = historyEntries.map((entry) => {
+          if (entry.id !== selectedHistoryId) return entry;
+          return {
+            id: entry.id,
+            savedAt: now,
+            presetKey: activePresetKey,
+            params: sanitizeParams(params)
+          };
+        });
+        saveHistory(historyEntries);
+        persistParams();
+        renderHistory();
+        showToast('選択中の履歴を上書き保存しました');
+        resetIdleTimer();
+      });
+
       // Save / Reset / JSON Copy / Fullscreen
       btnSave.addEventListener('click', () => {
         persistParams();
-        showToast('現在の設定を保存しました');
+        const now = Date.now();
+        const newEntry = {
+          id: 'h_' + now + '_' + Math.floor(Math.random() * 1000),
+          savedAt: now,
+          presetKey: activePresetKey,
+          params: sanitizeParams(params)
+        };
+        historyEntries = [newEntry, ...historyEntries].slice(0, MAX_HISTORY);
+        selectedHistoryId = newEntry.id;
+        saveHistory(historyEntries);
+        renderHistory();
+        showToast('現在の設定を保存しました（履歴 ' + historyEntries.length + '/' + MAX_HISTORY + '）');
         resetIdleTimer();
       });
 
@@ -1901,15 +2242,20 @@
 
       btnReset.addEventListener('click', () => {
         Object.assign(params, DEFAULT_PARAMS);
+        activePresetKey = 'deepOcean';
+        selectedHistoryId = null;
         presetBtns.forEach((b) => b.classList.toggle('active', b.getAttribute('data-preset') === 'deepOcean'));
         syncUI(null);
         persistParams();
-        showToast('デフォルト設定に戻しました');
+        renderHistory();
+        showToast('デフォルト設定に戻しました（履歴は保持）');
         resetIdleTimer();
       });
 
+      renderHistory();
+
       btnJson.addEventListener('click', async () => {
-        const json = JSON.stringify(params, null, 2);
+        const json = JSON.stringify(Object.assign({ appVersion: APP_VERSION }, params), null, 2);
         try {
           if (navigator.clipboard && navigator.clipboard.writeText) {
             await navigator.clipboard.writeText(json);
