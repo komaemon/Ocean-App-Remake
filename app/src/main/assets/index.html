@@ -643,8 +643,8 @@
 
     // Core viewport & scroll
     uniform vec4  uView;          // x=resX, y=resY, z=time, w=scale
-    uniform vec4  uScrolls;       // xy=oceanWorldScroll, zw=currentFlowDir (unit)
-    uniform vec4  uColorsDepth;   // x=waterDepth, y=wakeFlow, z=guideEnabled, w=sunAzimRad
+    uniform vec4  uScrolls;       // xy=oceanUvScroll (screen units), z=wakeAdvectAft, w=wakeAdvectCross
+    uniform vec4  uColorsDepth;   // x=waterDepth, y=relFlowMag, z=guideEnabled, w=absCurRad
 
     // Color palette
     uniform vec3  uShallowColor;
@@ -780,18 +780,87 @@
       return smoothstep(0.20, 0.68, lace * (0.72 + 0.56 * bubbles));
     }
 
-    // Helper: advected multi-scale wake foam texture along hull longitudinal flow
-    float wakeFoamTex(vec2 localCoord, float flowShift, float scaleMul) {
-      vec2 q = vec2(localCoord.x * scaleMul, (localCoord.y + flowShift) * scaleMul * 0.78);
-      float n1 = vnoise(ROT_1 * (q * 1.35));
-      float n2 = 1.0 - abs(vnoise(ROT_3 * (q * 3.10) + vec2(0.0, flowShift * 0.35)) * 2.0 - 1.0);
-      float n3 = vnoise(ROT_4 * (q * 6.40) + vec2(n1 * 0.7, -flowShift * 0.2));
-      return clamp(n1 * 0.32 + (n2 * n2) * 0.42 + n3 * 0.26, 0.0, 1.0);
+    // Water-locked cellular lace foam (all octaves stay locked to advected coord q!)
+    float wakeFoamTex(vec2 q) {
+      float n1 = vnoise(ROT_1 * q);
+      float web1 = 1.0 - abs(vnoise(ROT_3 * (q * 2.15) + n1 * 0.55) * 2.0 - 1.0);
+      float web2 = 1.0 - abs(vnoise(ROT_4 * (q * 4.65) - n1 * 0.35) * 2.0 - 1.0);
+      float specks = vnoise(ROT_5 * (q * 9.20));
+      float lace = web1 * 0.50 + web2 * 0.34 + specks * 0.16;
+      return clamp(lace * lace * 1.38 + specks * 0.22, 0.0, 1.0);
     }
 
-    // Evaluates all 4 ship wake components + subtle Kelvin slope height bump
-    // Returns vec2(foamAmount, wakeWaveHeightBump)
-    vec2 computeShipWakes(vec2 sc, float t, float wakeFlow, float speedFactor) {
+    // Lightweight 3D wake surface height field for real finite-difference normal perturbation
+    float wakeWaveHeight(vec2 sc, vec2 adv, float vDrive, float propDrive, float bowDrive, float streakStretch) {
+      float halfL = max(0.01, uShip.x * 0.5);
+      float halfW = max(0.004, uShip.y * 0.5);
+      float absX = abs(sc.x);
+      float sBow = halfL - sc.y;
+      float sStern = -halfL - sc.y;
+      float h = 0.0;
+
+      // 1. Kelvin V-wake divergent & echelon ridges
+      float vInt = uV2.z;
+      if (vInt > 0.001 && vDrive > 0.001 && sBow > -0.04) {
+        float tanA = tan(clamp(uV1.x, 0.05, 0.96));
+        float maxW = max(0.02, uV1.y);
+        float satD = max(0.04, uV1.z);
+        float thick = max(0.004, uV1.w);
+        float decayD = max(0.06, uV2.x);
+
+        float pS = max(0.0, sBow);
+        float armOffset = mix(pS * tanA, maxW * (1.0 - exp(-pS / satD)), smoothstep(0.0, satD, pS));
+        float armX = halfW * 0.34 + min(armOffset, maxW);
+        float dSigned = absX - armX;
+        float effThick = thick * (0.46 + 0.55 * smoothstep(0.0, 0.42, pS));
+        float fade = exp(-pS / decayD) * smoothstep(-0.015, 0.028, sBow);
+
+        // Steep outward crest + trailing trough inside V-arm
+        float crest = exp(-(dSigned * dSigned) / max(0.000018, effThick * effThick * 0.42));
+        float trough = exp(-((dSigned + effThick * 0.85) * (dSigned + effThick * 0.85)) / max(0.000024, effThick * effThick * 0.72));
+        float echelonEnv = exp(-max(0.0, absX - armX) * 18.0) * step(absX, armX + effThick * 1.4);
+        float feather = sin((sBow - absX * 0.82 - adv.x) * 46.0);
+        float cusps = sin((sBow - adv.x) * 34.0 + absX * 14.0) * 0.16 * smoothstep(armX * 1.02, armX * 0.25, absX);
+
+        h += ((crest * 0.62 - trough * 0.34) * (0.76 + 0.24 * feather) + cusps * echelonEnv) * fade * vInt * vDrive * 0.020;
+
+        // Inner secondary cusp crest
+        float d2 = absX - armX * 0.72;
+        float crest2 = exp(-(d2 * d2) / max(0.000015, effThick * effThick * 0.30));
+        h += crest2 * fade * vInt * vDrive * 0.0075;
+      }
+
+      // 2. Prop wash turbulent trough & churn ripples
+      float propInt = uPropBow.x;
+      if (propInt > 0.001 && propDrive > 0.001 && sStern > -0.04) {
+        float pBaseW = max(0.004, uV2.w);
+        float pDecayD = max(0.05, uPropBow.z);
+        float pS = max(0.0, sStern);
+        float pSpread = pBaseW * (0.78 + 0.86 * sqrt(pS + 0.012));
+        float pEnv = exp(-(sc.x * sc.x) / max(0.00003, pSpread * pSpread)) * exp(-pS / pDecayD) * smoothstep(-0.025, 0.02, sStern);
+        float qY = (sStern - adv.x * 1.32) / streakStretch;
+        float qX = sc.x - adv.y;
+        float chop = (vnoise(vec2(qX * 92.0, qY * 32.0)) - 0.5) * 1.2 + (vnoise(vec2(qX * 165.0, qY * 68.0)) - 0.5) * 0.6;
+        h += (-0.28 + chop * 0.95) * pEnv * propInt * propDrive * 0.010;
+      }
+
+      // 3. Curved breaking bow wave crest
+      float bowInt = uBowSide.y;
+      if (bowInt > 0.001 && bowDrive > 0.001 && abs(sc.y - halfL) < 0.22) {
+        float bW = max(0.006, uPropBow.w);
+        float bowCurveY = halfL - (sc.x * sc.x) / max(0.008, bW * 1.12);
+        float dBow = sc.y - bowCurveY;
+        float bowCrest = exp(-(dBow * dBow) / max(0.000018, (bW * 0.34) * (bW * 0.34)));
+        float bowTrough = exp(-((dBow - bW * 0.44) * (dBow - bW * 0.44)) / max(0.000024, (bW * 0.45) * (bW * 0.45)));
+        float bowLat = exp(-(sc.x * sc.x) / max(0.00006, (bW * 1.55) * (bW * 1.55)));
+        h += (bowCrest * 0.85 - bowTrough * 0.30) * bowLat * bowInt * bowDrive * 0.018;
+      }
+
+      return h;
+    }
+    // Evaluates all 4 ship wake components locked strictly to ocean scroll advection.
+    // Returns vec3(surfaceLaceFoam, subsurfaceAeratedWater, rawWakeRidgeMask)
+    vec3 computeShipWakes(vec2 sc, vec2 adv, float vDrive, float propDrive, float bowDrive, float streakStretch, float waveCrestMod) {
       float halfL = max(0.01, uShip.x * 0.5);
       float halfW = max(0.004, uShip.y * 0.5);
       float x = sc.x;
@@ -801,9 +870,9 @@
       float sStern = -halfL - y;   // distance aft from stern transom
 
       float foamOut = 0.0;
-      float bumpOut = 0.0;
+      float subOut = 0.0;
+      float ridgeOut = 0.0;
 
-      // Early hull geometry
       float hullHW = hullHalfWidthAt(y, halfL, halfW);
       float insideHull = (abs(y) <= halfL && absX <= hullHW) ? 1.0 : 0.0;
 
@@ -811,7 +880,7 @@
       // 1. V-Wake (Kelvin Divergent Arms / ハの字波)
       // ---------------------------------------------------------
       float vInt = uV2.z;
-      if (vInt > 0.001 && sBow > -0.02) {
+      if (vInt > 0.001 && vDrive > 0.001 && sBow > -0.03) {
         float tanA = tan(clamp(uV1.x, 0.05, 0.96));
         float maxW = max(0.02, uV1.y);
         float satD = max(0.04, uV1.z);
@@ -819,106 +888,142 @@
         float decayD = max(0.06, uV2.x);
         float vNoiseAmt = uV2.y;
 
-        float linSpread = max(0.0, sBow) * tanA;
-        float satBlend = smoothstep(0.0, satD, max(0.0, sBow));
-        float armOffset = mix(linSpread, maxW * (1.0 - exp(-max(0.0, sBow) / satD)), satBlend);
-        float armX = halfW * 0.22 + min(armOffset, maxW);
+        float pS = max(0.0, sBow);
+        float linSpread = pS * tanA;
+        float satBlend = smoothstep(0.0, satD, pS);
+        float armOffset = mix(linSpread, maxW * (1.0 - exp(-pS / satD)), satBlend);
+        float armX = halfW * 0.34 + min(armOffset, maxW);
 
-        // Outer arm + faint secondary inner feather arm
-        float dArm = abs(absX - armX);
-        float effThick = thick * (0.62 + 0.72 * smoothstep(0.0, 0.45, max(0.0, sBow)));
-        float armCore = exp(-(dArm * dArm) / (effThick * effThick));
+        float dSigned = absX - armX;
+        float effThick = thick * (0.46 + 0.55 * smoothstep(0.0, 0.42, pS));
+        // Steep outer breaking crest, gentler inner trailing slope
+        float armWidth = (dSigned > 0.0) ? (effThick * 0.50) : (effThick * 1.02);
+        float armCore = exp(-(dSigned * dSigned) / max(0.000016, armWidth * armWidth));
 
-        // Echelon wave ridge oscillation along the arm
-        float feather = 0.65 + 0.35 * sin((sBow - absX * 0.75) * 42.0 - wakeFlow * 16.0);
-        float armFade = exp(-max(0.0, sBow) / decayD) * smoothstep(-0.012, 0.03, sBow);
+        // Echelon wavelets advected strictly with water flow
+        float feather = 0.5 + 0.5 * sin((sBow - absX * 0.82 - adv.x) * 46.0);
+        float armFade = exp(-pS / decayD) * smoothstep(-0.012, 0.028, sBow);
 
-        // Delicate broken lacy foam along Kelvin crest
-        float wTex = wakeFoamTex(vec2(x, -sBow), wakeFlow, 14.0);
-        float wLace = smoothstep(0.22, 0.78, wTex);
-        float noiseMod = mix(1.0, wLace, vNoiseAmt);
+        // Water-locked cellular lace foam riding the Kelvin crests
+        vec2 vQ = vec2((x - adv.y) * 26.0, (sBow - adv.x) * 24.0 / (0.85 + 0.15 * streakStretch));
+        float vTex = wakeFoamTex(vQ);
+        float vLace = smoothstep(0.38, 0.80, vTex);
+        float vNoiseMod = mix(smoothstep(0.18, 0.70, vTex), vLace, vNoiseAmt);
 
-        float vWave = armCore * armFade * feather;
-        foamOut += vWave * noiseMod * vInt * 0.86 * (1.0 - insideHull * 0.7);
-        bumpOut += vWave * 0.22 * vInt * speedFactor;
+        float vWave = armCore * armFade * (0.58 + 0.42 * feather * feather) * (1.0 - insideHull * 0.85);
+        subOut += vWave * vInt * vDrive * 0.24;
+        foamOut += vWave * vNoiseMod * waveCrestMod * vInt * vDrive * 0.88;
+        ridgeOut = max(ridgeOut, vWave * vInt * vDrive);
 
-        // Subtle inner secondary crest inside V-envelope
-        float dArm2 = abs(absX - armX * 0.74);
-        float arm2 = exp(-(dArm2 * dArm2) / (effThick * effThick * 0.9)) * armFade;
-        foamOut += arm2 * noiseMod * vInt * 0.28 * (1.0 - insideHull * 0.8);
+        // Secondary inner cusp arm (finer crisp foam line)
+        float dArm2 = abs(absX - armX * 0.72);
+        float arm2 = exp(-(dArm2 * dArm2) / max(0.000014, (effThick * 0.52) * (effThick * 0.52))) * armFade * (1.0 - insideHull * 0.90);
+        foamOut += arm2 * smoothstep(0.46, 0.84, vTex) * waveCrestMod * vInt * vDrive * 0.40;
       }
 
       // ---------------------------------------------------------
       // 2. Center Prop Wash / Screw Stream (中央スクリュー流)
       // ---------------------------------------------------------
       float propInt = uPropBow.x;
-      if (propInt > 0.001 && sStern > -0.04) {
+      if (propInt > 0.001 && propDrive > 0.001 && sStern > -0.04) {
         float pBaseW = max(0.004, uV2.w);
         float pNoiseAmt = uPropBow.y;
         float pDecayD = max(0.05, uPropBow.z);
 
         float pS = max(0.0, sStern);
-        float pSpread = pBaseW * (0.85 + 0.65 * sqrt(pS + 0.02));
-        float pBand = exp(-(x * x) / (pSpread * pSpread));
-        float pFade = exp(-pS / pDecayD) * smoothstep(-0.03, 0.025, sStern);
+        float pSpread = pBaseW * (0.78 + 0.86 * sqrt(pS + 0.012));
+        float distRatio = clamp(pS / max(0.18, pDecayD * 0.58), 0.0, 1.0);
 
-        // Turbulent fast-moving prop slip bubbles
-        float pTex = wakeFoamTex(vec2(x * 1.15, -sStern), wakeFlow * 1.48, 22.0);
-        float pFine = vnoise(vec2(x * 64.0, (sStern - wakeFlow * 1.8) * 34.0));
-        float pWeb = smoothstep(0.18, 0.82, pTex * 0.72 + pFine * 0.34);
-        float pNoiseMod = mix(1.0, pWeb, pNoiseAmt);
+        // Subtle organic meandering locked to water flow
+        float meander = (vnoise(vec2(1.9, (sStern - adv.x) * 4.2)) - 0.5) * pSpread * 0.46 * smoothstep(0.0, 0.22, pS);
+        float px = x - meander;
+        float absPx = abs(px);
 
-        // Dual subtle bright shear edges inside screw track
-        float edgeGlow = 0.78 + 0.22 * smoothstep(0.2, 0.9, absX / pSpread);
-        foamOut += pBand * pFade * pNoiseMod * edgeGlow * propInt * 0.92;
-        bumpOut -= pBand * pFade * 0.06 * propInt;
+        float pCore = exp(-(px * px) / max(0.00003, pSpread * pSpread));
+        float edgeDist = abs(absPx - pSpread * 0.76);
+        float shearEdges = exp(-(edgeDist * edgeDist) / max(0.000016, (pSpread * 0.25) * (pSpread * 0.25)));
+        float pFade = exp(-pS / pDecayD) * smoothstep(-0.025, 0.02, sStern);
+
+        // Constant-derivative advection: fast churn near stern, exact ocean-locked streaks astern (never aliases over time!)
+        float qWaterY = (sStern - adv.x) / streakStretch;
+        float qChurnY = (sStern - adv.x * 1.48) / streakStretch;
+        float qWaterX = px - adv.y;
+
+        // Near stern: churned aerated turbulence -> Far aft: crisp elongated bubble streaks
+        float streakFine = vnoise(vec2(qWaterX * 145.0, qWaterY * 14.0));
+        float streakMid  = vnoise(vec2(qWaterX * 66.0,  qWaterY * 7.2));
+        float cellWeb    = 1.0 - abs(vnoise(ROT_3 * vec2(qWaterX * 42.0, qChurnY * 24.0)) * 2.0 - 1.0);
+        float microSpeck = vnoise(vec2(qWaterX * 215.0, qChurnY * 46.0));
+
+        float nearChurn  = smoothstep(0.20, 0.66, cellWeb * 0.46 + streakMid * 0.32 + microSpeck * 0.28);
+        float farStreaks = smoothstep(0.45, 0.80, streakFine * 0.50 + streakMid * 0.26 + (cellWeb * cellWeb) * 0.38);
+        float jetTex = mix(nearChurn, farStreaks, smoothstep(0.06, 0.62, distRatio));
+        float pNoiseMod = mix(smoothstep(0.18, 0.68, cellWeb * 0.72 + streakFine * 0.28), jetTex, pNoiseAmt);
+
+        float propEnv = (pCore * mix(0.95, 0.68, distRatio) + shearEdges * 0.38) * pFade * propDrive * propInt;
+        subOut += propEnv * mix(0.58, 0.22, distRatio) * (0.62 + 0.38 * streakMid);
+        foamOut += propEnv * pNoiseMod * mix(0.88, 1.0, waveCrestMod) * 1.02;
+        ridgeOut = max(ridgeOut, propEnv * 0.75);
       }
 
       // ---------------------------------------------------------
       // 3. Bow Spray (船首のしぶき)
       // ---------------------------------------------------------
       float bowInt = uBowSide.y;
-      if (bowInt > 0.001 && abs(y - halfL) < 0.22) {
+      if (bowInt > 0.001 && bowDrive > 0.001 && abs(y - halfL) < 0.24) {
         float bW = max(0.006, uPropBow.w);
         float bNoiseAmt = uBowSide.x;
 
-        // Curved horseshoe bow wave hugging the pointed bow apex
-        float bowCurveY = halfL - (x * x) / max(0.008, bW * 1.15);
+        // Swept crescent bow wave trailing slightly farther aft as speed increases
+        float sweepBack = 1.0 + clamp((streakStretch - 1.0) * 0.45, 0.0, 0.75);
+        float bowCurveY = halfL - (x * x) * sweepBack / max(0.008, bW * 1.08);
         float dBow = y - bowCurveY;
-        float bowBand = exp(-(dBow * dBow) / max(0.00003, (bW * 0.42) * (bW * 0.42)));
-        float bowLateral = exp(-(x * x) / max(0.00008, (bW * 1.65) * (bW * 1.65)));
-        float bowFrontTrim = smoothstep(-0.045, 0.008, dBow + bW * 0.55);
+        float bowTrailW = (dBow < 0.0) ? (bW * 0.44 * streakStretch) : (bW * 0.24);
+        float bowBand = exp(-(dBow * dBow) / max(0.000018, bowTrailW * bowTrailW));
+        float bowLat = exp(-(x * x) / max(0.00006, (bW * 1.62) * (bW * 1.62)));
+        float bowFrontTrim = smoothstep(-0.045 * streakStretch, 0.006, dBow + bW * 0.48);
 
-        float bTex = wakeFoamTex(vec2(x, -sBow), wakeFlow * 1.15, 28.0);
-        float bLace = smoothstep(0.16, 0.76, bTex);
-        float bNoiseMod = mix(1.0, bLace, bNoiseAmt);
+        // Strictly advected aft & stretched into spray filaments
+        vec2 bQ = vec2((x - adv.y) * 34.0, (sBow - adv.x * 1.08) * 30.0 / streakStretch);
+        float bTex = wakeFoamTex(bQ);
+        float bSpeck = vnoise(vec2(bQ.x * 2.8, bQ.y * 2.2));
+        float bLace = smoothstep(0.32, 0.76, bTex * 0.78 + bSpeck * 0.28);
+        float bNoiseMod = mix(smoothstep(0.16, 0.64, bTex), bLace, bNoiseAmt);
 
-        float bowMask = bowBand * bowLateral * bowFrontTrim;
-        foamOut += bowMask * bNoiseMod * bowInt * 1.05;
-        bumpOut += bowMask * 0.16 * bowInt;
+        float bowMask = bowBand * bowLat * bowFrontTrim * bowDrive * bowInt;
+        subOut += bowMask * 0.34;
+        foamOut += bowMask * bNoiseMod * (0.72 + 0.38 * waveCrestMod) * 1.08;
+        ridgeOut = max(ridgeOut, bowMask * 0.9);
       }
 
       // ---------------------------------------------------------
       // 4. Hull Side Foam (船体側面の泡)
       // ---------------------------------------------------------
-      if (uSideIntensity > 0.001 && abs(y) <= halfL + 0.03) {
+      if (uSideIntensity > 0.001 && bowDrive > 0.001 && abs(y) <= halfL + 0.045 * streakStretch) {
         float sW = max(0.003, uBowSide.z);
         float sNoiseAmt = uBowSide.w;
 
+        // Slightly wider foam ribbon toward stern as shear layer builds up
+        float aftBuild = smoothstep(halfL, -halfL, y);
+        float effSW = sW * (0.72 + 0.58 * aftBuild);
         float dSide = abs(absX - hullHW);
-        float sideBand = exp(-(dSide * dSide) / max(0.000015, sW * sW));
-        float lenMask = smoothstep(-halfL - 0.025, -halfL + 0.02, y) * smoothstep(halfL + 0.02, halfL - 0.015, y);
-        // Stronger outside hull edge than directly underneath model centerline
-        float outBias = mix(0.28, 1.0, smoothstep(-0.006, 0.006, absX - hullHW));
+        float sideBand = exp(-(dSide * dSide) / max(0.000012, effSW * effSW));
+        float lenMask = smoothstep(-halfL - 0.032 * streakStretch, -halfL + 0.018, y) * smoothstep(halfL + 0.018, halfL - 0.012, y);
+        float outBias = mix(0.16, 1.0, smoothstep(-0.004, 0.005, absX - hullHW));
 
-        float sTex = wakeFoamTex(vec2(x, y), wakeFlow * 1.08, 26.0);
-        float sLace = smoothstep(0.18, 0.78, sTex);
-        float sNoiseMod = mix(1.0, sLace, sNoiseAmt);
+        // Longitudinal shear filaments advected strictly aft with ocean flow
+        vec2 sQ = vec2((x - adv.y) * 58.0, (sBow - adv.x * 1.04) * 32.0 / streakStretch);
+        float sTex = wakeFoamTex(sQ);
+        float sStreak = vnoise(vec2(sQ.x * 2.1, sQ.y * 0.65));
+        float sLace = smoothstep(0.38, 0.80, sTex * 0.68 + sStreak * 0.42);
+        float sNoiseMod = mix(smoothstep(0.18, 0.66, sTex), sLace, sNoiseAmt);
 
-        foamOut += sideBand * lenMask * outBias * sNoiseMod * uSideIntensity * 0.92;
+        float sideMask = sideBand * lenMask * outBias * bowDrive * uSideIntensity;
+        subOut += sideMask * 0.26;
+        foamOut += sideMask * sNoiseMod * waveCrestMod * 0.96;
       }
 
-      return vec2(clamp(foamOut * speedFactor, 0.0, 1.0), bumpOut);
+      return vec3(clamp(foamOut, 0.0, 1.0), clamp(subOut, 0.0, 1.0), clamp(ridgeOut, 0.0, 1.0));
     }
 
     // Green alignment guide overlay for placing physical waterline ship models
@@ -970,35 +1075,44 @@
       float minDim = min(res.x, res.y);
       vec2 centered = (gl_FragCoord.xy - 0.5 * res) / minDim;
 
-      // Rotate screen coordinate into ship-local frame
+      // Rotate screen coordinate into ship-local frame (0°=UP, clockwise)
       float hRad = uShip.z;
       vec2 shipFwd   = vec2(sin(hRad), cos(hRad));
       vec2 shipRight = vec2(cos(hRad), -sin(hRad));
       vec2 shipCoord = vec2(dot(centered, shipRight), dot(centered, shipFwd));
 
-      // World sampling position for ocean waves
-      vec2 worldPos = centered * scale + uScrolls.xy;
+      // World sampling position locked to ocean scroll (in screen-units * scale)
+      vec2 worldPos = (centered + uScrolls.xy) * scale;
       vec2 macro = macroVariation(worldPos, t);
       float macroTint = macro.x;
       float windEnergy = macro.y;
 
-      // Evaluate ship wake components & wave bump
-      float wakeFlow = uColorsDepth.y;
-      float speedFactor = clamp(0.18 + uShip.w * 0.85, 0.0, 1.5);
-      vec2 wake = computeShipWakes(shipCoord, t, wakeFlow, speedFactor);
-      float wakeFoam = wake.x;
-      float wakeBump = wake.y;
+      // Relative flow drives wake intensity & aft stretching (weakens to 0 when stopped!)
+      vec2 wakeAdv = uScrolls.zw;
+      float relFlow = uColorsDepth.y;
+      float vDrive    = smoothstep(0.02, 0.38, relFlow) * clamp(0.24 + relFlow * 0.88, 0.0, 1.48);
+      float bowDrive  = smoothstep(0.015, 0.34, relFlow) * clamp(0.26 + relFlow * 0.92, 0.0, 1.55);
+      float propDrive = smoothstep(0.01, 0.26, max(uShip.w, relFlow * 0.32)) * clamp(0.30 + uShip.w * 0.86, 0.0, 1.52);
+      float streakStretch = 1.0 + clamp(relFlow * 0.68, 0.0, 2.1);
 
       // Ocean height & finite-difference normal
       float eps = clamp(0.018 * (scale / 14.0), 0.012, 0.055);
       float h  = oceanHeight(worldPos, t, windEnergy);
       float hx = oceanHeight(worldPos + vec2(eps, 0.0), t, windEnergy);
       float hy = oceanHeight(worldPos + vec2(0.0, eps), t, windEnergy);
+      vec2 oceanSlope = vec2(h - hx, h - hy) / eps;
 
-      vec2 slope = vec2(h - hx, h - hy) / eps;
+      // True 3D wake height & normal perturbation rotated back into screen/world XY
+      float wEps = 0.0042;
+      float wh  = wakeWaveHeight(shipCoord, wakeAdv, vDrive, propDrive, bowDrive, streakStretch);
+      float whx = wakeWaveHeight(shipCoord + vec2(wEps, 0.0), wakeAdv, vDrive, propDrive, bowDrive, streakStretch);
+      float why = wakeWaveHeight(shipCoord + vec2(0.0, wEps), wakeAdv, vDrive, propDrive, bowDrive, streakStretch);
+      vec2 wakeSlopeLocal = vec2(wh - whx, wh - why) / wEps;
+      vec2 wakeSlopeWorld = (shipRight * wakeSlopeLocal.x + shipFwd * wakeSlopeLocal.y) * 1.45;
+
       vec2 microSlope = microCapillarySlope(worldPos, t);
       float reliefScale = mix(0.29, 0.44, windEnergy);
-      vec3 N = normalize(vec3((slope + microSlope) * reliefScale, 1.0));
+      vec3 N = normalize(vec3((oceanSlope + microSlope) * reliefScale + wakeSlopeWorld, 1.0));
 
       vec3 V = vec3(0.0, 0.0, 1.0);
       vec3 L = normalize(uSunDir);
@@ -1006,11 +1120,20 @@
 
       float NdotL = max(dot(N, L), 0.0);
       float NdotV = max(dot(N, V), 0.0);
-      float slopeMag = length(slope);
+      float slopeMag = length(oceanSlope);
 
-      // Height normalization for depth/color blending
+      // Height normalization for depth/color blending (ocean + wake ridge elevation)
       float denom = max(0.32, uWave.x * 0.65 + uWave.z * 0.25 + 0.12);
-      float heightNorm = clamp((h + wakeBump * 0.25) / denom, 0.0, 1.25);
+      float heightNorm = clamp((h + wh * 16.0) / denom, 0.0, 1.28);
+
+      // Gate wake foam by ocean height/slope so wave troughs stay dark and crests sparkle
+      float waveCrestMod = mix(0.36, 1.24, smoothstep(0.10, 0.84, heightNorm + slopeMag * 0.24));
+
+      // Evaluate 4-part ship wake foam & subsurface aerated plume
+      vec3 wake = computeShipWakes(shipCoord, wakeAdv, vDrive, propDrive, bowDrive, streakStretch, waveCrestMod);
+      float wakeFoam = wake.x;
+      float wakeSub  = wake.y;
+      float wakeRidge = wake.z;
 
       // Depth-based water color gradient: shallow / deep / seabed
       float depth = max(0.05, uColorsDepth.x);
@@ -1023,6 +1146,10 @@
       vec3 bodyCol = mix(deepBase, shallowBase, clamp(shallowVis * 0.72 + smoothstep(0.42, 0.94, heightNorm) * 0.65, 0.0, 1.0));
       bodyCol = mix(bodyCol, seabedCol, clamp(shallowVis * 0.42 * (1.0 - smoothstep(0.25, 0.90, heightNorm)), 0.0, 0.55));
 
+      // Integrate subsurface aerated turquoise water inside ship wake (eliminates flat smoke!)
+      vec3 aeratedCol = mix(uShallowColor * 1.15, mix(uShallowColor, uSunColor, 0.38), 0.48);
+      bodyCol = mix(bodyCol, aeratedCol, wakeSub * 0.72);
+
       // Oblique lighting, shadows & trough AO
       float sunElevFactor = clamp(L.z, 0.10, 1.0);
       float shadowMask = smoothstep(0.06, 0.92, NdotL);
@@ -1030,20 +1157,20 @@
       float troughAO = mix(0.68, 1.06, smoothstep(0.08, 0.66, heightNorm));
       vec3 col = bodyCol * lighting * troughAO * mix(vec3(0.80, 0.88, 0.98), uSunColor, 0.46);
 
-      // Subsurface crest glow
+      // Subsurface crest glow (ocean swells + Kelvin/bow ridges)
       vec3 sssDir = normalize(L - N * 0.62);
       float sss = pow(max(dot(V, -sssDir), 0.0), 3.0);
-      col += mix(uShallowColor, uSunColor, 0.22) * sss * smoothstep(0.38, 0.90, heightNorm) * 0.28;
+      col += mix(uShallowColor, uSunColor, 0.22) * sss * (smoothstep(0.38, 0.90, heightNorm) * 0.28 + wakeRidge * 0.14);
 
       // Fresnel sky reflection
       vec3 skyCol = mix(vec3(0.24, 0.48, 0.72), uSunColor * 0.66 + vec3(0.16, 0.22, 0.30), 0.40);
       float fresnel = 0.025 + 0.975 * pow(1.0 - NdotV, 4.2);
       col = mix(col, skyCol, clamp(fresnel * 0.66, 0.0, 0.60));
 
-      // Specular glints
+      // Specular glints (catches both ocean ripples and Kelvin/bow/prop wake slopes!)
       float NdotH = max(dot(N, H), 0.0);
       float glint = (pow(NdotH, 24.0) * 0.22 + pow(NdotH, 220.0) * 1.65) * mix(1.42, 0.86, sunElevFactor);
-      col += uSunColor * glint * (0.72 + 0.48 * smoothstep(0.18, 0.85, heightNorm));
+      col += uSunColor * glint * (0.72 + 0.48 * smoothstep(0.18, 0.85, heightNorm) + wakeRidge * 0.42);
 
       // Global floating ocean foam (lace netting)
       float globalFoam = 0.0;
@@ -1053,15 +1180,18 @@
         globalFoam = clamp(crestZone * lace * uWave.w, 0.0, 1.0);
       }
 
-      // Combine ocean floating foam + 4-part ship wake foam
+      // Combine ocean lace foam + wave-integrated wake foam (tinted & lit by sea + sun, no opaque white haze)
       float totalFoam = clamp(globalFoam + wakeFoam, 0.0, 1.0);
       if (totalFoam > 0.001) {
-        vec3 foamShadow = mix(vec3(0.56, 0.72, 0.84), uSunColor * 0.68, 0.30);
-        vec3 foamSunlit = mix(vec3(0.95, 0.985, 1.0), uSunColor, 0.34);
-        vec3 foamCol = mix(foamShadow, foamSunlit, smoothstep(0.08, 0.88, NdotL));
-        // Slight extra brightness inside intense ship bow/prop wakes
-        foamCol = mix(foamCol, vec3(0.97, 0.99, 1.0), wakeFoam * 0.32);
-        col = mix(col, foamCol, totalFoam);
+        vec3 foamDeepTint = mix(uDeepColor * 1.35 + vec3(0.14, 0.24, 0.30), uShallowColor * 0.92, 0.55);
+        vec3 foamShadow = mix(foamDeepTint, uSunColor * 0.55, 0.22);
+        vec3 foamSunlit = mix(vec3(0.92, 0.97, 0.99), uSunColor, 0.36);
+        float foamLit = smoothstep(0.10, 0.88, NdotL) * mix(0.62, 1.08, smoothstep(0.08, 0.80, heightNorm));
+        vec3 foamCol = mix(foamShadow, foamSunlit, clamp(foamLit, 0.0, 1.0));
+        // Subtle wet sparkle on sunlit wake foam crests
+        foamCol += uSunColor * pow(NdotH, 36.0) * 0.35 * wakeFoam;
+        // Blend at realistic translucency so underlying wave color always breathes through
+        col = mix(col, foamCol, totalFoam * 0.84);
       }
 
       // Subtle hull contact shadow underneath ship area (grounds the plastic model)
@@ -1262,7 +1392,7 @@
           { key: 'bigWaveHeight', label: '大波の高さ',         min: 0.0,  max: 2.5,  step: 0.05, dec: 2, unit: '' },
           { key: 'waveFine',      label: '波の細かさ',         min: 0.3,  max: 2.5,  step: 0.05, dec: 2, unit: '' },
           { key: 'currentSpeed',  label: '流速（海流）',       min: 0.0,  max: 2.5,  step: 0.05, dec: 2, unit: '' },
-          { key: 'currentDir',    label: '海流方向',           min: 0,    max: 360,  step: 1,    dec: 0, unit: '°' },
+          { key: 'currentDir',    label: '海流方向（船基準）', min: 0,    max: 360,  step: 1,    dec: 0, unit: '°' },
           { key: 'rippleNoise',   label: '小波のノイズ量(起伏)', min: 0.0, max: 2.5,  step: 0.05, dec: 2, unit: '' },
           { key: 'floatingFoam',  label: '海面全体の浮遊泡',   min: 0.0,  max: 2.0,  step: 0.05, dec: 2, unit: '' }
         ],
@@ -1466,7 +1596,9 @@
       }
 
       function updateBadges() {
-        badgeCurrent.textContent = compass(params.currentDir);
+        const relCur = ((Math.round(params.currentDir) % 360) + 360) % 360;
+        const absCur = ((Math.round(params.shipHeading + params.currentDir) % 360) + 360) % 360;
+        badgeCurrent.textContent = '相対' + relCur + '° → ' + compass(absCur);
         badgeHeading.textContent = compass(params.shipHeading);
       }
 
@@ -1766,7 +1898,7 @@
       setTimeout(() => launchHint.classList.add('hidden'), 3200);
 
       // Render loop
-      let simTime = 0, scrollX = 0, scrollY = 0, wakeFlow = 0;
+      let simTime = 0, oceanUvX = 0, oceanUvY = 0, wakeAdvectAft = 0, wakeAdvectCross = 0;
       let lastMs = performance.now();
 
       function render(nowMs) {
@@ -1781,18 +1913,33 @@
         const dt = Math.min(Math.max((nowMs - lastMs) * 0.001, 0), 0.1);
         lastMs = nowMs;
 
+        // Unified angle basis: 0°=UP (+Y), clockwise (90°=RIGHT, 180°=DOWN, 270°=LEFT)
         const shipRad = params.shipHeading * (Math.PI / 180);
         const shipFx = Math.sin(shipRad);
         const shipFy = Math.cos(shipRad);
-        const curRad = params.currentDir * (Math.PI / 180);
-        const curFx = Math.sin(curRad);
-        const curFy = Math.cos(curRad);
+        const shipRx = Math.cos(shipRad);
+        const shipRy = -Math.sin(shipRad);
 
-        // Ocean scrolls past moving ship AND drifts with current
-        scrollX += (shipFx * params.shipSpeed * 0.85 - curFx * params.currentSpeed) * dt * (params.scale * 0.16);
-        scrollY += (shipFy * params.shipSpeed * 0.85 - curFy * params.currentSpeed) * dt * (params.scale * 0.16);
-        simTime += (0.85 + params.currentSpeed * 0.35) * dt;
-        wakeFlow += (0.35 + params.shipSpeed * 1.15) * dt * 0.25;
+        // currentDir is relative offset to shipHeading so ocean flow ALWAYS rotates with heading
+        const curRelRad = params.currentDir * (Math.PI / 180);
+        const absCurRad = shipRad + curRelRad;
+        const curFx = Math.sin(absCurRad);
+        const curFy = Math.cos(absCurRad);
+
+        // Water velocity relative to hull in screen-normalized units/sec
+        const waterVelX = (curFx * params.currentSpeed - shipFx * params.shipSpeed * 0.85) * 0.16;
+        const waterVelY = (curFy * params.currentSpeed - shipFy * params.shipSpeed * 0.85) * 0.16;
+        const relFlowMag = Math.hypot(waterVelX, waterVelY) / 0.16;
+
+        // Project water velocity into ship-local frame for 100% locked wake foam advection
+        const localVelRight = waterVelX * shipRx + waterVelY * shipRy;
+        const localVelFwd   = waterVelX * shipFx + waterVelY * shipFy;
+
+        oceanUvX -= waterVelX * dt;
+        oceanUvY -= waterVelY * dt;
+        wakeAdvectAft   += (-localVelFwd) * dt;
+        wakeAdvectCross += localVelRight * dt;
+        simTime += (0.55 + relFlowMag * 0.48) * dt;
 
         const elevRad = params.sunElevation * (Math.PI / 180);
         const azimRad = params.sunAzimuth * (Math.PI / 180);
@@ -1802,8 +1949,8 @@
         gl.useProgram(program);
 
         gl.uniform4f(u.view, canvas.width, canvas.height, simTime, params.scale);
-        gl.uniform4f(u.scrolls, scrollX, scrollY, curFx, curFy);
-        gl.uniform4f(u.colorsDepth, params.waterDepth, wakeFlow, params.guideEnabled ? 1.0 : 0.0, azimRad);
+        gl.uniform4f(u.scrolls, oceanUvX, oceanUvY, wakeAdvectAft, wakeAdvectCross);
+        gl.uniform4f(u.colorsDepth, params.waterDepth, relFlowMag, params.guideEnabled ? 1.0 : 0.0, absCurRad);
 
         gl.uniform3fv(u.shallowColor, hexToVec3(params.shallowColor));
         gl.uniform3fv(u.deepColor, hexToVec3(params.deepColor));
