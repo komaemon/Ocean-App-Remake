@@ -14,8 +14,7 @@ data class OceanParams(
   val seabedColor: String = "#163844",
   val bigWaveHeight: Float = 1.05f,
   val waveFine: Float = 1.00f,
-  val currentSpeed: Float = 0.20f,
-  val currentDir: Float = 180f,
+  val currentSpeed: Float = 1.00f,
   val rippleNoise: Float = 0.85f,
   val floatingFoam: Float = 0.65f,
   val vAngle: Float = 19.5f,
@@ -67,8 +66,7 @@ val OCEAN_PRESETS = listOf(
       seabedColor = "#76B5A5",
       bigWaveHeight = 0.62f,
       waveFine = 1.20f,
-      currentSpeed = 0.12f,
-      currentDir = 145f,
+      currentSpeed = 0.85f,
       rippleNoise = 1.10f,
       floatingFoam = 0.42f,
       vAngle = 18.0f,
@@ -108,8 +106,7 @@ val OCEAN_PRESETS = listOf(
       seabedColor = "#1A2730",
       bigWaveHeight = 1.65f,
       waveFine = 0.90f,
-      currentSpeed = 0.45f,
-      currentDir = 205f,
+      currentSpeed = 1.25f,
       rippleNoise = 1.25f,
       floatingFoam = 1.35f,
       vAngle = 21.0f,
@@ -149,8 +146,7 @@ val OCEAN_PRESETS = listOf(
       seabedColor = "#1E3040",
       bigWaveHeight = 0.95f,
       waveFine = 1.05f,
-      currentSpeed = 0.18f,
-      currentDir = 180f,
+      currentSpeed = 0.95f,
       rippleNoise = 0.92f,
       floatingFoam = 0.58f,
       vAngle = 19.0f,
@@ -182,7 +178,7 @@ val OCEAN_PRESETS = listOf(
 )
 
 object OceanPrefs {
-  private const val PREFS_NAME = "ocean_wake_app_v3"
+  private const val PREFS_NAME = "ocean_wake_app_v4"
 
   fun normalizeHex(input: String, fallback: String): String {
     val clean = input.trim().removePrefix("#")
@@ -215,7 +211,6 @@ object OceanPrefs {
       bigWaveHeight = p.getFloat("bigWaveHeight", d.bigWaveHeight).coerceIn(0f, 2.5f),
       waveFine = p.getFloat("waveFine", d.waveFine).coerceIn(0.3f, 2.5f),
       currentSpeed = p.getFloat("currentSpeed", d.currentSpeed).coerceIn(0f, 2.5f),
-      currentDir = p.getFloat("currentDir", d.currentDir).coerceIn(0f, 360f),
       rippleNoise = p.getFloat("rippleNoise", d.rippleNoise).coerceIn(0f, 2.5f),
       floatingFoam = p.getFloat("floatingFoam", d.floatingFoam).coerceIn(0f, 2f),
       vAngle = p.getFloat("vAngle", d.vAngle).coerceIn(5f, 45f),
@@ -256,7 +251,6 @@ object OceanPrefs {
       .putFloat("bigWaveHeight", params.bigWaveHeight)
       .putFloat("waveFine", params.waveFine)
       .putFloat("currentSpeed", params.currentSpeed)
-      .putFloat("currentDir", params.currentDir)
       .putFloat("rippleNoise", params.rippleNoise)
       .putFloat("floatingFoam", params.floatingFoam)
       .putFloat("vAngle", params.vAngle)
@@ -297,7 +291,6 @@ object OceanPrefs {
       put("bigWaveHeight", params.bigWaveHeight.toDouble())
       put("waveFine", params.waveFine.toDouble())
       put("currentSpeed", params.currentSpeed.toDouble())
-      put("currentDir", params.currentDir.roundToInt())
       put("rippleNoise", params.rippleNoise.toDouble())
       put("floatingFoam", params.floatingFoam.toDouble())
       put("vAngle", params.vAngle.toDouble())

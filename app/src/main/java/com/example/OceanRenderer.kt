@@ -52,7 +52,6 @@ class OceanRenderer : GLSurfaceView.Renderer {
   private var oceanUvX = 0f
   private var oceanUvY = 0f
   private var wakeAdvectAft = 0f
-  private var wakeAdvectCross = 0f
   private var lastFrameMs = 0L
 
   override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
@@ -120,29 +119,17 @@ class OceanRenderer : GLSurfaceView.Renderer {
     val shipRad = (p.shipHeading * (PI / 180.0)).toFloat()
     val shipFx = sin(shipRad.toDouble()).toFloat()
     val shipFy = cos(shipRad.toDouble()).toFloat()
-    val shipRx = cos(shipRad.toDouble()).toFloat()
-    val shipRy = -sin(shipRad.toDouble()).toFloat()
 
-    // currentDir is relative offset to shipHeading so ocean flow ALWAYS rotates with heading
-    val curRelRad = (p.currentDir * (PI / 180.0)).toFloat()
-    val absCurRad = shipRad + curRelRad
-    val curFx = sin(absCurRad.toDouble()).toFloat()
-    val curFy = cos(absCurRad.toDouble()).toFloat()
+    // Single unified flow source: ocean ALWAYS scrolls strictly opposite shipHeading (aft toward stern)
+    val effSpeed = max(0f, p.shipSpeed * p.currentSpeed)
+    val flowSpeedScr = effSpeed * 0.16f
+    val seaFlowVelX = -shipFx * flowSpeedScr
+    val seaFlowVelY = -shipFy * flowSpeedScr
 
-    // Water velocity relative to hull in screen-normalized units/sec
-    val waterVelX = (curFx * p.currentSpeed - shipFx * p.shipSpeed * 0.85f) * 0.16f
-    val waterVelY = (curFy * p.currentSpeed - shipFy * p.shipSpeed * 0.85f) * 0.16f
-    val relFlowMag = kotlin.math.hypot(waterVelX.toDouble(), waterVelY.toDouble()).toFloat() / 0.16f
-
-    // Project water velocity into ship-local frame for 100% locked wake foam advection
-    val localVelRight = waterVelX * shipRx + waterVelY * shipRy
-    val localVelFwd = waterVelX * shipFx + waterVelY * shipFy
-
-    oceanUvX -= waterVelX * dt
-    oceanUvY -= waterVelY * dt
-    wakeAdvectAft += (-localVelFwd) * dt
-    wakeAdvectCross += localVelRight * dt
-    simTime += (0.55f + relFlowMag * 0.48f) * dt
+    oceanUvX -= seaFlowVelX * dt
+    oceanUvY -= seaFlowVelY * dt
+    wakeAdvectAft += flowSpeedScr * dt
+    simTime += (0.45f + effSpeed * 0.55f) * dt
 
     val elevRad = p.sunElevation * (PI / 180.0)
     val azimRad = p.sunAzimuth * (PI / 180.0)
@@ -157,8 +144,8 @@ class OceanRenderer : GLSurfaceView.Renderer {
     GLES20.glUseProgram(programId)
 
     GLES20.glUniform4f(uViewLoc, surfaceWidth.toFloat(), surfaceHeight.toFloat(), simTime, p.scale)
-    GLES20.glUniform4f(uScrollsLoc, oceanUvX, oceanUvY, wakeAdvectAft, wakeAdvectCross)
-    GLES20.glUniform4f(uColorsDepthLoc, p.waterDepth, relFlowMag, if (p.guideEnabled) 1f else 0f, absCurRad)
+    GLES20.glUniform4f(uScrollsLoc, oceanUvX, oceanUvY, wakeAdvectAft, effSpeed)
+    GLES20.glUniform4f(uColorsDepthLoc, p.waterDepth, effSpeed, if (p.guideEnabled) 1f else 0f, shipRad + PI.toFloat())
 
     GLES20.glUniform3f(uShallowColorLoc, shallow[0], shallow[1], shallow[2])
     GLES20.glUniform3f(uDeepColorLoc, deep[0], deep[1], deep[2])
@@ -365,7 +352,7 @@ class OceanRenderer : GLSurfaceView.Renderer {
         return clamp(lace * lace * 1.38 + specks * 0.22, 0.0, 1.0);
       }
 
-      float wakeWaveHeight(vec2 sc, vec2 adv, float vDrive, float propDrive, float bowDrive, float streakStretch) {
+      float wakeWaveHeight(vec2 sc, float advAft, float flowDrive, float tailScale) {
         float halfL = max(0.01, uShip.x * 0.5);
         float halfW = max(0.004, uShip.y * 0.5);
         float absX = abs(sc.x);
@@ -374,7 +361,7 @@ class OceanRenderer : GLSurfaceView.Renderer {
         float h = 0.0;
 
         float vInt = uV2.z;
-        if (vInt > 0.001 && vDrive > 0.001 && sBow > -0.04) {
+        if (vInt > 0.001 && flowDrive > 0.001 && sBow > -0.04) {
           float tanA = tan(clamp(uV1.x, 0.05, 0.96));
           float maxW = max(0.02, uV1.y);
           float satD = max(0.04, uV1.z);
@@ -382,6 +369,7 @@ class OceanRenderer : GLSurfaceView.Renderer {
           float decayD = max(0.06, uV2.x);
 
           float pS = max(0.0, sBow);
+          float qBow = sBow - advAft;
           float armOffset = mix(pS * tanA, maxW * (1.0 - exp(-pS / satD)), smoothstep(0.0, satD, pS));
           float armX = halfW * 0.34 + min(armOffset, maxW);
           float dSigned = absX - armX;
@@ -391,44 +379,43 @@ class OceanRenderer : GLSurfaceView.Renderer {
           float crest = exp(-(dSigned * dSigned) / max(0.000018, effThick * effThick * 0.42));
           float trough = exp(-((dSigned + effThick * 0.85) * (dSigned + effThick * 0.85)) / max(0.000024, effThick * effThick * 0.72));
           float echelonEnv = exp(-max(0.0, absX - armX) * 18.0) * step(absX, armX + effThick * 1.4);
-          float feather = sin((sBow - absX * 0.82 - adv.x) * 46.0);
-          float cusps = sin((sBow - adv.x) * 34.0 + absX * 14.0) * 0.16 * smoothstep(armX * 1.02, armX * 0.25, absX);
+          float feather = sin((qBow - absX * 0.82) * 46.0);
+          float cusps = sin(qBow * 34.0 + absX * 14.0) * 0.16 * smoothstep(armX * 1.02, armX * 0.25, absX);
 
-          h += ((crest * 0.62 - trough * 0.34) * (0.76 + 0.24 * feather) + cusps * echelonEnv) * fade * vInt * vDrive * 0.020;
+          h += ((crest * 0.62 - trough * 0.34) * (0.76 + 0.24 * feather) + cusps * echelonEnv) * fade * vInt * flowDrive * 0.020;
 
           float d2 = absX - armX * 0.72;
           float crest2 = exp(-(d2 * d2) / max(0.000015, effThick * effThick * 0.30));
-          h += crest2 * fade * vInt * vDrive * 0.0075;
+          h += crest2 * fade * vInt * flowDrive * 0.0075;
         }
 
         float propInt = uPropBow.x;
-        if (propInt > 0.001 && propDrive > 0.001 && sStern > -0.04) {
+        if (propInt > 0.001 && flowDrive > 0.001 && sStern > -0.04) {
           float pBaseW = max(0.004, uV2.w);
           float pDecayD = max(0.05, uPropBow.z);
           float pS = max(0.0, sStern);
+          float qStern = sStern - advAft;
           float pSpread = pBaseW * (0.78 + 0.86 * sqrt(pS + 0.012));
           float pEnv = exp(-(sc.x * sc.x) / max(0.00003, pSpread * pSpread)) * exp(-pS / pDecayD) * smoothstep(-0.025, 0.02, sStern);
-          float qY = (sStern - adv.x * 1.32) / streakStretch;
-          float qX = sc.x - adv.y;
-          float chop = (vnoise(vec2(qX * 92.0, qY * 32.0)) - 0.5) * 1.2 + (vnoise(vec2(qX * 165.0, qY * 68.0)) - 0.5) * 0.6;
-          h += (-0.28 + chop * 0.95) * pEnv * propInt * propDrive * 0.010;
+          float chop = (vnoise(vec2(sc.x * 92.0, qStern * 28.0)) - 0.5) * 1.2 + (vnoise(vec2(sc.x * 165.0, qStern * 62.0)) - 0.5) * 0.6;
+          h += (-0.28 + chop * 0.95) * pEnv * propInt * flowDrive * 0.010;
         }
 
         float bowInt = uBowSide.y;
-        if (bowInt > 0.001 && bowDrive > 0.001 && abs(sc.y - halfL) < 0.22) {
+        if (bowInt > 0.001 && flowDrive > 0.001 && abs(sc.y - halfL) < 0.24) {
           float bW = max(0.006, uPropBow.w);
-          float bowCurveY = halfL - (sc.x * sc.x) / max(0.008, bW * 1.12);
+          float bowCurveY = halfL - (sc.x * sc.x) * tailScale / max(0.008, bW * 1.12);
           float dBow = sc.y - bowCurveY;
           float bowCrest = exp(-(dBow * dBow) / max(0.000018, (bW * 0.34) * (bW * 0.34)));
           float bowTrough = exp(-((dBow - bW * 0.44) * (dBow - bW * 0.44)) / max(0.000024, (bW * 0.45) * (bW * 0.45)));
           float bowLat = exp(-(sc.x * sc.x) / max(0.00006, (bW * 1.55) * (bW * 1.55)));
-          h += (bowCrest * 0.85 - bowTrough * 0.30) * bowLat * bowInt * bowDrive * 0.018;
+          h += (bowCrest * 0.85 - bowTrough * 0.30) * bowLat * bowInt * flowDrive * 0.018;
         }
 
         return h;
       }
 
-      vec3 computeShipWakes(vec2 sc, vec2 adv, float vDrive, float propDrive, float bowDrive, float streakStretch, float waveCrestMod) {
+      vec3 computeShipWakes(vec2 sc, float advAft, float flowDrive, float tailScale, float waveCrestMod) {
         float halfL = max(0.01, uShip.x * 0.5);
         float halfW = max(0.004, uShip.y * 0.5);
         float x = sc.x;
@@ -436,6 +423,8 @@ class OceanRenderer : GLSurfaceView.Renderer {
         float absX = abs(x);
         float sBow = halfL - y;
         float sStern = -halfL - y;
+        float qBow = sBow - advAft;
+        float qStern = sStern - advAft;
 
         float foamOut = 0.0;
         float subOut = 0.0;
@@ -446,7 +435,7 @@ class OceanRenderer : GLSurfaceView.Renderer {
 
         // 1. V-Wake
         float vInt = uV2.z;
-        if (vInt > 0.001 && vDrive > 0.001 && sBow > -0.03) {
+        if (vInt > 0.001 && flowDrive > 0.001 && sBow > -0.03) {
           float tanA = tan(clamp(uV1.x, 0.05, 0.96));
           float maxW = max(0.02, uV1.y);
           float satD = max(0.04, uV1.z);
@@ -465,27 +454,27 @@ class OceanRenderer : GLSurfaceView.Renderer {
           float armWidth = (dSigned > 0.0) ? (effThick * 0.50) : (effThick * 1.02);
           float armCore = exp(-(dSigned * dSigned) / max(0.000016, armWidth * armWidth));
 
-          float feather = 0.5 + 0.5 * sin((sBow - absX * 0.82 - adv.x) * 46.0);
+          float feather = 0.5 + 0.5 * sin((qBow - absX * 0.82) * 46.0);
           float armFade = exp(-pS / decayD) * smoothstep(-0.012, 0.028, sBow);
 
-          vec2 vQ = vec2((x - adv.y) * 26.0, (sBow - adv.x) * 24.0 / (0.85 + 0.15 * streakStretch));
+          vec2 vQ = vec2(x * 26.0, qBow * 24.0);
           float vTex = wakeFoamTex(vQ);
           float vLace = smoothstep(0.38, 0.80, vTex);
           float vNoiseMod = mix(smoothstep(0.18, 0.70, vTex), vLace, vNoiseAmt);
 
           float vWave = armCore * armFade * (0.58 + 0.42 * feather * feather) * (1.0 - insideHull * 0.85);
-          subOut += vWave * vInt * vDrive * 0.24;
-          foamOut += vWave * vNoiseMod * waveCrestMod * vInt * vDrive * 0.88;
-          ridgeOut = max(ridgeOut, vWave * vInt * vDrive);
+          subOut += vWave * vInt * flowDrive * 0.24;
+          foamOut += vWave * vNoiseMod * waveCrestMod * vInt * flowDrive * 0.88;
+          ridgeOut = max(ridgeOut, vWave * vInt * flowDrive);
 
           float dArm2 = abs(absX - armX * 0.72);
           float arm2 = exp(-(dArm2 * dArm2) / max(0.000014, (effThick * 0.52) * (effThick * 0.52))) * armFade * (1.0 - insideHull * 0.90);
-          foamOut += arm2 * smoothstep(0.46, 0.84, vTex) * waveCrestMod * vInt * vDrive * 0.40;
+          foamOut += arm2 * smoothstep(0.46, 0.84, vTex) * waveCrestMod * vInt * flowDrive * 0.40;
         }
 
         // 2. Center Prop Wash
         float propInt = uPropBow.x;
-        if (propInt > 0.001 && propDrive > 0.001 && sStern > -0.04) {
+        if (propInt > 0.001 && flowDrive > 0.001 && sStern > -0.04) {
           float pBaseW = max(0.004, uV2.w);
           float pNoiseAmt = uPropBow.y;
           float pDecayD = max(0.05, uPropBow.z);
@@ -494,7 +483,7 @@ class OceanRenderer : GLSurfaceView.Renderer {
           float pSpread = pBaseW * (0.78 + 0.86 * sqrt(pS + 0.012));
           float distRatio = clamp(pS / max(0.18, pDecayD * 0.58), 0.0, 1.0);
 
-          float meander = (vnoise(vec2(1.9, (sStern - adv.x) * 4.2)) - 0.5) * pSpread * 0.46 * smoothstep(0.0, 0.22, pS);
+          float meander = (vnoise(vec2(1.9, qStern * 4.2)) - 0.5) * pSpread * 0.46 * smoothstep(0.0, 0.22, pS);
           float px = x - meander;
           float absPx = abs(px);
 
@@ -503,21 +492,17 @@ class OceanRenderer : GLSurfaceView.Renderer {
           float shearEdges = exp(-(edgeDist * edgeDist) / max(0.000016, (pSpread * 0.25) * (pSpread * 0.25)));
           float pFade = exp(-pS / pDecayD) * smoothstep(-0.025, 0.02, sStern);
 
-          float qWaterY = (sStern - adv.x) / streakStretch;
-          float qChurnY = (sStern - adv.x * 1.48) / streakStretch;
-          float qWaterX = px - adv.y;
-
-          float streakFine = vnoise(vec2(qWaterX * 145.0, qWaterY * 14.0));
-          float streakMid  = vnoise(vec2(qWaterX * 66.0,  qWaterY * 7.2));
-          float cellWeb    = 1.0 - abs(vnoise(ROT_3 * vec2(qWaterX * 42.0, qChurnY * 24.0)) * 2.0 - 1.0);
-          float microSpeck = vnoise(vec2(qWaterX * 215.0, qChurnY * 46.0));
+          float streakFine = vnoise(vec2(px * 145.0, qStern * 14.0));
+          float streakMid  = vnoise(vec2(px * 66.0,  qStern * 7.2));
+          float cellWeb    = 1.0 - abs(vnoise(ROT_3 * vec2(px * 42.0, qStern * 22.0)) * 2.0 - 1.0);
+          float microSpeck = vnoise(vec2(px * 215.0, qStern * 40.0));
 
           float nearChurn  = smoothstep(0.20, 0.66, cellWeb * 0.46 + streakMid * 0.32 + microSpeck * 0.28);
           float farStreaks = smoothstep(0.45, 0.80, streakFine * 0.50 + streakMid * 0.26 + (cellWeb * cellWeb) * 0.38);
           float jetTex = mix(nearChurn, farStreaks, smoothstep(0.06, 0.62, distRatio));
           float pNoiseMod = mix(smoothstep(0.18, 0.68, cellWeb * 0.72 + streakFine * 0.28), jetTex, pNoiseAmt);
 
-          float propEnv = (pCore * mix(0.95, 0.68, distRatio) + shearEdges * 0.38) * pFade * propDrive * propInt;
+          float propEnv = (pCore * mix(0.95, 0.68, distRatio) + shearEdges * 0.38) * pFade * flowDrive * propInt;
           subOut += propEnv * mix(0.58, 0.22, distRatio) * (0.62 + 0.38 * streakMid);
           foamOut += propEnv * pNoiseMod * mix(0.88, 1.0, waveCrestMod) * 1.02;
           ridgeOut = max(ridgeOut, propEnv * 0.75);
@@ -525,32 +510,31 @@ class OceanRenderer : GLSurfaceView.Renderer {
 
         // 3. Bow Spray
         float bowInt = uBowSide.y;
-        if (bowInt > 0.001 && bowDrive > 0.001 && abs(y - halfL) < 0.24) {
+        if (bowInt > 0.001 && flowDrive > 0.001 && abs(y - halfL) < 0.24) {
           float bW = max(0.006, uPropBow.w);
           float bNoiseAmt = uBowSide.x;
 
-          float sweepBack = 1.0 + clamp((streakStretch - 1.0) * 0.45, 0.0, 0.75);
-          float bowCurveY = halfL - (x * x) * sweepBack / max(0.008, bW * 1.08);
+          float bowCurveY = halfL - (x * x) * tailScale / max(0.008, bW * 1.08);
           float dBow = y - bowCurveY;
-          float bowTrailW = (dBow < 0.0) ? (bW * 0.44 * streakStretch) : (bW * 0.24);
+          float bowTrailW = (dBow < 0.0) ? (bW * 0.44 * tailScale) : (bW * 0.24);
           float bowBand = exp(-(dBow * dBow) / max(0.000018, bowTrailW * bowTrailW));
           float bowLat = exp(-(x * x) / max(0.00006, (bW * 1.62) * (bW * 1.62)));
-          float bowFrontTrim = smoothstep(-0.045 * streakStretch, 0.006, dBow + bW * 0.48);
+          float bowFrontTrim = smoothstep(-0.045 * tailScale, 0.006, dBow + bW * 0.48);
 
-          vec2 bQ = vec2((x - adv.y) * 34.0, (sBow - adv.x * 1.08) * 30.0 / streakStretch);
+          vec2 bQ = vec2(x * 34.0, qBow * 26.0);
           float bTex = wakeFoamTex(bQ);
           float bSpeck = vnoise(vec2(bQ.x * 2.8, bQ.y * 2.2));
           float bLace = smoothstep(0.32, 0.76, bTex * 0.78 + bSpeck * 0.28);
           float bNoiseMod = mix(smoothstep(0.16, 0.64, bTex), bLace, bNoiseAmt);
 
-          float bowMask = bowBand * bowLat * bowFrontTrim * bowDrive * bowInt;
+          float bowMask = bowBand * bowLat * bowFrontTrim * flowDrive * bowInt;
           subOut += bowMask * 0.34;
           foamOut += bowMask * bNoiseMod * (0.72 + 0.38 * waveCrestMod) * 1.08;
           ridgeOut = max(ridgeOut, bowMask * 0.9);
         }
 
         // 4. Hull Side Foam
-        if (uSideIntensity > 0.001 && bowDrive > 0.001 && abs(y) <= halfL + 0.045 * streakStretch) {
+        if (uSideIntensity > 0.001 && flowDrive > 0.001 && abs(y) <= halfL + 0.045 * tailScale) {
           float sW = max(0.003, uBowSide.z);
           float sNoiseAmt = uBowSide.w;
 
@@ -558,16 +542,16 @@ class OceanRenderer : GLSurfaceView.Renderer {
           float effSW = sW * (0.72 + 0.58 * aftBuild);
           float dSide = abs(absX - hullHW);
           float sideBand = exp(-(dSide * dSide) / max(0.000012, effSW * effSW));
-          float lenMask = smoothstep(-halfL - 0.032 * streakStretch, -halfL + 0.018, y) * smoothstep(halfL + 0.018, halfL - 0.012, y);
+          float lenMask = smoothstep(-halfL - 0.032 * tailScale, -halfL + 0.018, y) * smoothstep(halfL + 0.018, halfL - 0.012, y);
           float outBias = mix(0.16, 1.0, smoothstep(-0.004, 0.005, absX - hullHW));
 
-          vec2 sQ = vec2((x - adv.y) * 58.0, (sBow - adv.x * 1.04) * 32.0 / streakStretch);
+          vec2 sQ = vec2(x * 58.0, qBow * 22.0);
           float sTex = wakeFoamTex(sQ);
           float sStreak = vnoise(vec2(sQ.x * 2.1, sQ.y * 0.65));
           float sLace = smoothstep(0.38, 0.80, sTex * 0.68 + sStreak * 0.42);
           float sNoiseMod = mix(smoothstep(0.18, 0.66, sTex), sLace, sNoiseAmt);
 
-          float sideMask = sideBand * lenMask * outBias * bowDrive * uSideIntensity;
+          float sideMask = sideBand * lenMask * outBias * flowDrive * uSideIntensity;
           subOut += sideMask * 0.26;
           foamOut += sideMask * sNoiseMod * waveCrestMod * 0.96;
         }
@@ -628,12 +612,10 @@ class OceanRenderer : GLSurfaceView.Renderer {
         float macroTint = macro.x;
         float windEnergy = macro.y;
 
-        vec2 wakeAdv = uScrolls.zw;
-        float relFlow = uColorsDepth.y;
-        float vDrive    = smoothstep(0.02, 0.38, relFlow) * clamp(0.24 + relFlow * 0.88, 0.0, 1.48);
-        float bowDrive  = smoothstep(0.015, 0.34, relFlow) * clamp(0.26 + relFlow * 0.92, 0.0, 1.55);
-        float propDrive = smoothstep(0.01, 0.26, max(uShip.w, relFlow * 0.32)) * clamp(0.30 + uShip.w * 0.86, 0.0, 1.52);
-        float streakStretch = 1.0 + clamp(relFlow * 0.68, 0.0, 2.1);
+        float advAft = uScrolls.z;
+        float effFlow = uColorsDepth.y;
+        float flowDrive = smoothstep(0.015, 0.34, effFlow) * clamp(0.28 + effFlow * 0.88, 0.0, 1.55);
+        float tailScale = 1.0 + clamp(effFlow * 0.45, 0.0, 1.05);
 
         float eps = clamp(0.018 * (scale / 14.0), 0.012, 0.055);
         float h  = oceanHeight(worldPos, t, windEnergy);
@@ -642,9 +624,9 @@ class OceanRenderer : GLSurfaceView.Renderer {
         vec2 oceanSlope = vec2(h - hx, h - hy) / eps;
 
         float wEps = 0.0042;
-        float wh  = wakeWaveHeight(shipCoord, wakeAdv, vDrive, propDrive, bowDrive, streakStretch);
-        float whx = wakeWaveHeight(shipCoord + vec2(wEps, 0.0), wakeAdv, vDrive, propDrive, bowDrive, streakStretch);
-        float why = wakeWaveHeight(shipCoord + vec2(0.0, wEps), wakeAdv, vDrive, propDrive, bowDrive, streakStretch);
+        float wh  = wakeWaveHeight(shipCoord, advAft, flowDrive, tailScale);
+        float whx = wakeWaveHeight(shipCoord + vec2(wEps, 0.0), advAft, flowDrive, tailScale);
+        float why = wakeWaveHeight(shipCoord + vec2(0.0, wEps), advAft, flowDrive, tailScale);
         vec2 wakeSlopeLocal = vec2(wh - whx, wh - why) / wEps;
         vec2 wakeSlopeWorld = (shipRight * wakeSlopeLocal.x + shipFwd * wakeSlopeLocal.y) * 1.45;
 
@@ -665,7 +647,7 @@ class OceanRenderer : GLSurfaceView.Renderer {
 
         float waveCrestMod = mix(0.36, 1.24, smoothstep(0.10, 0.84, heightNorm + slopeMag * 0.24));
 
-        vec3 wake = computeShipWakes(shipCoord, wakeAdv, vDrive, propDrive, bowDrive, streakStretch, waveCrestMod);
+        vec3 wake = computeShipWakes(shipCoord, advAft, flowDrive, tailScale, waveCrestMod);
         float wakeFoam = wake.x;
         float wakeSub  = wake.y;
         float wakeRidge = wake.z;

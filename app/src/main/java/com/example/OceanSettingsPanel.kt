@@ -321,12 +321,10 @@ fun OceanSettingsPanel(
         }
 
         // Waves & Global Noise
-        val relCur = ((params.currentDir.roundToInt() % 360) + 360) % 360
-        SectionCard("海面波・全体ノイズ", "相対${relCur}° → ${formatCompass(params.shipHeading + params.currentDir)}", Modifier.onGloballyPositioned { yWaves = it.positionInParent().y.roundToInt() }) {
+        SectionCard("海面波・全体ノイズ", "流れ: ${formatCompass(params.shipHeading + 180f)}", Modifier.onGloballyPositioned { yWaves = it.positionInParent().y.roundToInt() }) {
           DualRow("大波の高さ", params.bigWaveHeight, 0f..2.5f, 2, testTag = "big_wave") { onUserInteract(); onParamsChange(params.copy(bigWaveHeight = it)) }
           DualRow("波の細かさ", params.waveFine, 0.3f..2.5f, 2, testTag = "wave_fine") { onUserInteract(); onParamsChange(params.copy(waveFine = it)) }
-          DualRow("流速（海流）", params.currentSpeed, 0f..2.5f, 2, testTag = "current_speed") { onUserInteract(); onParamsChange(params.copy(currentSpeed = it)) }
-          DualRow("海流方向（船基準）", params.currentDir, 0f..360f, 0, "°", "current_dir") { onUserInteract(); onParamsChange(params.copy(currentDir = it)) }
+          DualRow("流速倍率（全体）", params.currentSpeed, 0f..2.5f, 2, "x", "current_speed") { onUserInteract(); onParamsChange(params.copy(currentSpeed = it)) }
           DualRow("小波のノイズ量(起伏)", params.rippleNoise, 0f..2.5f, 2, testTag = "ripple_noise") { onUserInteract(); onParamsChange(params.copy(rippleNoise = it)) }
           DualRow("海面全体の浮遊泡", params.floatingFoam, 0f..2f, 2, testTag = "floating_foam") { onUserInteract(); onParamsChange(params.copy(floatingFoam = it)) }
         }
