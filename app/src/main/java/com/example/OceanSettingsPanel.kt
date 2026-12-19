@@ -54,6 +54,8 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalFocusManager
@@ -93,6 +95,7 @@ fun OceanSettingsPanel(
   onSave: () -> Unit,
   onReset: () -> Unit,
   onCopyJson: () -> Unit,
+  onResetShipPosition: () -> Unit,
   onToggleFullscreen: () -> Unit,
   onClose: () -> Unit,
   onUserInteract: () -> Unit,
@@ -118,6 +121,14 @@ fun OceanSettingsPanel(
     modifier = modifier
       .widthIn(max = 430.dp)
       .fillMaxWidth()
+      .pointerInput(Unit) {
+        awaitPointerEventScope {
+          while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Main)
+            event.changes.forEach { it.consume() }
+          }
+        }
+      }
       .testTag("control_panel")
   ) {
     Column(modifier = Modifier.fillMaxWidth()) {
@@ -321,7 +332,7 @@ fun OceanSettingsPanel(
         }
 
         // Waves & Global Noise
-        SectionCard("海面波・全体ノイズ", "流れ: ${formatCompass(params.shipHeading + 180f)}", Modifier.onGloballyPositioned { yWaves = it.positionInParent().y.roundToInt() }) {
+        SectionCard("海面波・全体ノイズ", formatFlowFromHeading(params.shipHeading), Modifier.onGloballyPositioned { yWaves = it.positionInParent().y.roundToInt() }) {
           DualRow("大波の高さ", params.bigWaveHeight, 0f..2.5f, 2, testTag = "big_wave") { onUserInteract(); onParamsChange(params.copy(bigWaveHeight = it)) }
           DualRow("波の細かさ", params.waveFine, 0.3f..2.5f, 2, testTag = "wave_fine") { onUserInteract(); onParamsChange(params.copy(waveFine = it)) }
           DualRow("流速倍率（全体）", params.currentSpeed, 0f..2.5f, 2, "x", "current_speed") { onUserInteract(); onParamsChange(params.copy(currentSpeed = it)) }
@@ -370,11 +381,44 @@ fun OceanSettingsPanel(
         }
 
         // Ship / Plastic Model Settings
-        SectionCard("船・プラモデル設定", formatCompass(params.shipHeading), Modifier.onGloballyPositioned { yShip = it.positionInParent().y.roundToInt() }) {
+        SectionCard("船・プラモデル設定", formatHeading(params.shipHeading), Modifier.onGloballyPositioned { yShip = it.positionInParent().y.roundToInt() }) {
           DualRow("船の長さ", params.shipLength, 0.10f..1.20f, 2, testTag = "ship_length") { onUserInteract(); onParamsChange(params.copy(shipLength = it)) }
           DualRow("船の幅", params.shipWidth, 0.02f..0.30f, 3, testTag = "ship_width") { onUserInteract(); onParamsChange(params.copy(shipWidth = it)) }
-          DualRow("船の向き(角度)", params.shipHeading, 0f..360f, 0, "°", "ship_heading") { onUserInteract(); onParamsChange(params.copy(shipHeading = it)) }
+          DualRow("船の向き(角度)", params.shipHeading, -180f..180f, 0, "°", "ship_heading") { onUserInteract(); onParamsChange(params.copy(shipHeading = it)) }
           DualRow("船速", params.shipSpeed, 0f..3f, 2, testTag = "ship_speed") { onUserInteract(); onParamsChange(params.copy(shipSpeed = it)) }
+          HorizontalDivider(color = Color(0x18A8DEF8), modifier = Modifier.padding(top = 6.dp, bottom = 6.dp))
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+          ) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text(text = "船の位置（画面ドラッグで移動）", color = TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+              Text(
+                text = "X: ${String.format(Locale.US, "%.2f", params.shipOffsetX)} / Y: ${String.format(Locale.US, "%.2f", params.shipOffsetY)}",
+                color = TextSecondary,
+                fontSize = 10.5.sp,
+                fontFamily = FontFamily.Monospace
+              )
+            }
+            Box(
+              contentAlignment = Alignment.Center,
+              modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .height(32.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(Color(0x14FFFFFF))
+                .border(1.dp, Color(0x38A8DEF8), RoundedCornerShape(8.dp))
+                .clickable(role = Role.Button) {
+                  onUserInteract()
+                  onResetShipPosition()
+                }
+                .padding(horizontal = 10.dp)
+                .testTag("btn_reset_ship_pos")
+            ) {
+              Text(text = "中央に戻す", color = TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+            }
+          }
         }
       }
 
@@ -527,6 +571,7 @@ private fun DualRow(
   val focusManager = LocalFocusManager.current
   var isFocused by remember { mutableStateOf(false) }
   var textVal by remember { mutableStateOf(formatNum(value, decimals)) }
+  val allowNegative = range.start < 0f
 
   LaunchedEffect(value, isFocused) {
     if (!isFocused) textVal = formatNum(value, decimals)
@@ -541,7 +586,16 @@ private fun DualRow(
     ) {
       Slider(
         value = value.coerceIn(range.start, range.endInclusive),
-        onValueChange = onValueChange,
+        onValueChange = { raw ->
+          if (isFocused) {
+            isFocused = false
+            focusManager.clearFocus()
+          }
+          val clamped = raw.coerceIn(range.start, range.endInclusive)
+          val snapped = if (decimals == 0) clamped.roundToInt().toFloat() else clamped
+          textVal = formatNum(snapped, decimals)
+          onValueChange(snapped)
+        },
         valueRange = range,
         colors = SliderDefaults.colors(
           thumbColor = Color(0xFFF2FBFF),
@@ -563,10 +617,24 @@ private fun DualRow(
         BasicTextField(
           value = textVal,
           onValueChange = { raw ->
-            val filtered = raw.filter { it.isDigit() || (decimals > 0 && it == '.') }
+            val sb = StringBuilder()
+            var hasDot = false
+            raw.forEachIndexed { idx, ch ->
+              when {
+                ch == '-' && allowNegative && idx == 0 && sb.isEmpty() -> sb.append(ch)
+                ch.isDigit() -> sb.append(ch)
+                ch == '.' && decimals > 0 && !hasDot -> {
+                  hasDot = true
+                  sb.append(ch)
+                }
+              }
+            }
+            val filtered = sb.toString()
             textVal = filtered
-            filtered.toFloatOrNull()?.let { parsed ->
-              onValueChange(parsed.coerceIn(range.start, range.endInclusive))
+            if (filtered.isNotEmpty() && filtered != "-" && filtered != "." && filtered != "-.") {
+              filtered.toFloatOrNull()?.let { parsed ->
+                onValueChange(parsed.coerceIn(range.start, range.endInclusive))
+              }
             }
           },
           singleLine = true,
@@ -579,7 +647,11 @@ private fun DualRow(
           ),
           cursorBrush = SolidColor(AccentCyan),
           keyboardOptions = KeyboardOptions(
-            keyboardType = if (decimals == 0) KeyboardType.Number else KeyboardType.Decimal,
+            keyboardType = when {
+              allowNegative -> KeyboardType.Text
+              decimals == 0 -> KeyboardType.Number
+              else -> KeyboardType.Decimal
+            },
             imeAction = ImeAction.Done
           ),
           keyboardActions = KeyboardActions(onDone = {
@@ -603,8 +675,16 @@ private fun formatNum(value: Float, decimals: Int): String =
   if (decimals == 0) value.roundToInt().toString()
   else String.format(Locale.US, "%.${decimals}f", value)
 
-private fun formatCompass(deg: Float): String {
-  val d = ((deg.roundToInt() % 360) + 360) % 360
-  val dirs = arrayOf("↑", "↗", "→", "↘", "↓", "↙", "←", "↖")
-  return "$d° (${dirs[((d + 22) / 45) % 8]})"
+private fun formatHeading(deg: Float): String {
+  val d = deg.roundToInt().coerceIn(-180, 180)
+  val dirs = arrayOf("←", "↖", "↑", "↗", "→", "↘", "↓", "↙")
+  val idx = (((d.toFloat() / 45f).roundToInt() % 8) + 8) % 8
+  val prefix = if (d > 0) "+" else ""
+  return "$prefix$d° (${dirs[idx]})"
+}
+
+private fun formatFlowFromHeading(headingDeg: Float): String {
+  var flow = (((headingDeg.roundToInt() + 180) + 180) % 360 + 360) % 360 - 180
+  if (flow == -180) flow = 180
+  return "流れ: ${formatHeading(flow.toFloat())}"
 }

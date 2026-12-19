@@ -40,7 +40,9 @@ data class OceanParams(
   val shipLength: Float = 0.46f,
   val shipWidth: Float = 0.072f,
   val shipHeading: Float = 0f,
-  val shipSpeed: Float = 0.75f
+  val shipSpeed: Float = 0.75f,
+  val shipOffsetX: Float = 0f,
+  val shipOffsetY: Float = 0f
 )
 
 data class OceanPreset(
@@ -178,7 +180,7 @@ val OCEAN_PRESETS = listOf(
 )
 
 object OceanPrefs {
-  private const val PREFS_NAME = "ocean_wake_app_v4"
+  private const val PREFS_NAME = "ocean_wake_app_v5"
 
   fun normalizeHex(input: String, fallback: String): String {
     val clean = input.trim().removePrefix("#")
@@ -235,8 +237,10 @@ object OceanPrefs {
       sunColor = normalizeHex(p.getString("sunColor", d.sunColor) ?: d.sunColor, d.sunColor),
       shipLength = p.getFloat("shipLength", d.shipLength).coerceIn(0.10f, 1.20f),
       shipWidth = p.getFloat("shipWidth", d.shipWidth).coerceIn(0.02f, 0.30f),
-      shipHeading = p.getFloat("shipHeading", d.shipHeading).coerceIn(0f, 360f),
-      shipSpeed = p.getFloat("shipSpeed", d.shipSpeed).coerceIn(0f, 3f)
+      shipHeading = p.getFloat("shipHeading", d.shipHeading).coerceIn(-180f, 180f),
+      shipSpeed = p.getFloat("shipSpeed", d.shipSpeed).coerceIn(0f, 3f),
+      shipOffsetX = p.getFloat("shipOffsetX", d.shipOffsetX).coerceIn(-1.5f, 1.5f),
+      shipOffsetY = p.getFloat("shipOffsetY", d.shipOffsetY).coerceIn(-1.5f, 1.5f)
     )
   }
 
@@ -277,6 +281,8 @@ object OceanPrefs {
       .putFloat("shipWidth", params.shipWidth)
       .putFloat("shipHeading", params.shipHeading)
       .putFloat("shipSpeed", params.shipSpeed)
+      .putFloat("shipOffsetX", params.shipOffsetX)
+      .putFloat("shipOffsetY", params.shipOffsetY)
       .apply()
   }
 
@@ -317,6 +323,8 @@ object OceanPrefs {
       put("shipWidth", params.shipWidth.toDouble())
       put("shipHeading", params.shipHeading.roundToInt())
       put("shipSpeed", params.shipSpeed.toDouble())
+      put("shipOffsetX", params.shipOffsetX.toDouble())
+      put("shipOffsetY", params.shipOffsetY.toDouble())
     }.toString(2)
   }
 }

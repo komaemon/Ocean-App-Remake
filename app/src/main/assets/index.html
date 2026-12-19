@@ -436,6 +436,35 @@
     }
     .sun-color-inline input[type="text"].hex-input { width: 82px; }
 
+    .pos-reset-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-top: 8px;
+      padding-top: 8px;
+      border-top: 1px solid rgba(178, 224, 248, 0.12);
+    }
+    .pos-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+    .pos-label { font-size: 11px; font-weight: 500; color: var(--text-primary); }
+    .pos-coords { font-size: 10.5px; color: var(--text-secondary); font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+    .pos-reset-btn {
+      flex-shrink: 0;
+      appearance: none;
+      border: 1px solid rgba(178, 224, 248, 0.24);
+      background: rgba(255, 255, 255, 0.08);
+      color: var(--text-primary);
+      border-radius: 8px;
+      height: 30px;
+      padding: 0 10px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.14s ease, border-color 0.14s ease;
+    }
+    .pos-reset-btn:hover { background: rgba(78, 203, 224, 0.24); border-color: var(--accent); }
+
     #webgl-error {
       display: none;
       position: fixed;
@@ -537,7 +566,7 @@
       <section class="section-card" id="sec-waves">
         <div class="section-header">
           <span class="section-title">海面波・全体ノイズ</span>
-          <span class="section-badge" id="badge-current">180°</span>
+          <span class="section-badge" id="badge-current">流れ: +180° (→)</span>
         </div>
         <div id="mount-waves"></div>
       </section>
@@ -598,9 +627,16 @@
       <section class="section-card" id="sec-ship">
         <div class="section-header">
           <span class="section-title">船・プラモデル設定</span>
-          <span class="section-badge" id="badge-heading">0° (↑)</span>
+          <span class="section-badge" id="badge-heading">0° (←)</span>
         </div>
         <div id="mount-ship"></div>
+        <div class="pos-reset-row">
+          <div class="pos-info">
+            <span class="pos-label">船の位置（画面ドラッグで移動）</span>
+            <span class="pos-coords" id="ship-pos-text">X: 0.00 / Y: 0.00</span>
+          </div>
+          <button id="btn-reset-ship-pos" class="pos-reset-btn" type="button">中央に戻す</button>
+        </div>
       </section>
     </div>
 
@@ -657,7 +693,8 @@
     uniform vec4  uWave;          // x=bigWaveHeight, y=waveFine, z=rippleNoise, w=floatingFoam
 
     // Ship local frame parameters
-    uniform vec4  uShip;          // x=shipLength, y=shipWidth, z=headingRad, w=shipSpeed
+    uniform vec4  uShip;          // x=shipLength, y=shipWidth, z=worldHeadingRad, w=shipSpeed
+    uniform vec2  uShipPos;       // xy=ship center offset in screen minDim units (+x right, +y up)
 
     // 4-part wake parameters (packed)
     uniform vec4  uV1;            // x=vAngleRad, y=vMaxWidth, z=vSatDist, w=vThickness
@@ -1065,11 +1102,12 @@
       float minDim = min(res.x, res.y);
       vec2 centered = (gl_FragCoord.xy - 0.5 * res) / minDim;
 
-      // Rotate screen coordinate into ship-local frame (0°=UP, clockwise)
+      // Rotate screen coordinate into ship-local frame (uShip.z uses 0°=UP basis; CPU shifts -90° so UI 0°=LEFT)
       float hRad = uShip.z;
       vec2 shipFwd   = vec2(sin(hRad), cos(hRad));
       vec2 shipRight = vec2(cos(hRad), -sin(hRad));
-      vec2 shipCoord = vec2(dot(centered, shipRight), dot(centered, shipFwd));
+      vec2 shipRel   = centered - uShipPos;
+      vec2 shipCoord = vec2(dot(shipRel, shipRight), dot(shipRel, shipFwd));
 
       // World sampling position locked to ocean scroll (in screen-units * scale)
       vec2 worldPos = (centered + uScrolls.xy) * scale;
@@ -1209,7 +1247,7 @@
     (function () {
       'use strict';
 
-      const STORAGE_KEY = 'ocean_wake_app_v4';
+      const STORAGE_KEY = 'ocean_wake_app_v5';
       const IDLE_HIDE_MS = 5000;
 
       const PRESETS = {
@@ -1249,7 +1287,9 @@
           shipLength: 0.46,
           shipWidth: 0.072,
           shipHeading: 0,
-          shipSpeed: 0.75
+          shipSpeed: 0.75,
+          shipOffsetX: 0,
+          shipOffsetY: 0
         },
         tropicalShallow: {
           label: '南国・浅瀬',
@@ -1411,7 +1451,7 @@
         ship: [
           { key: 'shipLength',  label: '船の長さ',       min: 0.10, max: 1.20, step: 0.01,  dec: 2, unit: '' },
           { key: 'shipWidth',   label: '船の幅',         min: 0.02, max: 0.30, step: 0.002, dec: 3, unit: '' },
-          { key: 'shipHeading', label: '船の向き(角度)', min: 0,    max: 360,  step: 1,     dec: 0, unit: '°' },
+          { key: 'shipHeading', label: '船の向き(角度)', min: -180, max: 180,  step: 1,     dec: 0, unit: '°' },
           { key: 'shipSpeed',   label: '船速',           min: 0.0,  max: 3.0,  step: 0.05,  dec: 2, unit: '' }
         ]
       };
@@ -1449,6 +1489,8 @@
           ['shallowColor', 'deepColor', 'seabedColor', 'sunColor'].forEach((ck) => {
             if (p[ck]) out[ck] = normalizeHex(p[ck], DEFAULT_PARAMS[ck]);
           });
+          if (p.shipOffsetX !== undefined) out.shipOffsetX = clampNum(p.shipOffsetX, -1.5, 1.5, 0);
+          if (p.shipOffsetY !== undefined) out.shipOffsetY = clampNum(p.shipOffsetY, -1.5, 1.5, 0);
         } catch (_) {}
         return out;
       }
@@ -1511,13 +1553,16 @@
 
           sl.addEventListener('input', () => {
             params[d.key] = clampNum(sl.value, d.min, d.max, DEFAULT_PARAMS[d.key]);
-            syncUI(d.key);
+            syncUI(null);
             persistParams();
             resetIdleTimer();
           });
 
           num.addEventListener('input', () => {
-            if (num.value === '' || num.value === '-') { resetIdleTimer(); return; }
+            if (num.value === '' || num.value === '-' || num.value === '.' || num.value === '-.') {
+              resetIdleTimer();
+              return;
+            }
             const v = Number(num.value);
             if (Number.isFinite(v)) {
               params[d.key] = clampNum(v, d.min, d.max, DEFAULT_PARAMS[d.key]);
@@ -1558,6 +1603,8 @@
       const chkGuide = document.getElementById('chk-guide');
       const badgeCurrent = document.getElementById('badge-current');
       const badgeHeading = document.getElementById('badge-heading');
+      const shipPosText = document.getElementById('ship-pos-text');
+      const btnResetShipPos = document.getElementById('btn-reset-ship-pos');
       const btnFullscreen = document.getElementById('btn-fullscreen');
       const btnClose = document.getElementById('btn-close');
       const btnSave = document.getElementById('btn-save');
@@ -1572,15 +1619,24 @@
         toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2000);
       }
 
-      function compass(deg) {
-        const d = ((Math.round(deg) % 360) + 360) % 360;
-        const dirs = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'];
-        return d + '° (' + dirs[Math.round(d / 45) % 8] + ')';
+      function formatHeading(deg) {
+        const d = Math.max(-180, Math.min(180, Math.round(deg)));
+        const dirs = ['←', '↖', '↑', '↗', '→', '↘', '↓', '↙'];
+        const idx = (((Math.round(d / 45) % 8) + 8) % 8);
+        const prefix = d > 0 ? '+' : '';
+        return prefix + d + '° (' + dirs[idx] + ')';
+      }
+
+      function formatFlowFromHeading(headingDeg) {
+        let flow = (((Math.round(headingDeg) + 180) + 180) % 360 + 360) % 360 - 180;
+        if (flow === -180) flow = 180;
+        return '流れ: ' + formatHeading(flow);
       }
 
       function updateBadges() {
-        badgeCurrent.textContent = '流れ: ' + compass(params.shipHeading + 180);
-        badgeHeading.textContent = compass(params.shipHeading);
+        badgeCurrent.textContent = formatFlowFromHeading(params.shipHeading);
+        badgeHeading.textContent = formatHeading(params.shipHeading);
+        shipPosText.textContent = 'X: ' + params.shipOffsetX.toFixed(2) + ' / Y: ' + params.shipOffsetY.toFixed(2);
       }
 
       // Color bindings (picker + HEX)
@@ -1643,9 +1699,13 @@
           const p = PRESETS[key];
           if (!p) return;
           const keepGuide = params.guideEnabled;
+          const keepOffX = params.shipOffsetX;
+          const keepOffY = params.shipOffsetY;
           Object.assign(params, p);
           delete params.label;
           params.guideEnabled = keepGuide;
+          params.shipOffsetX = keepOffX;
+          params.shipOffsetY = keepOffY;
           presetBtns.forEach((b) => b.classList.toggle('active', b === btn));
           syncUI(null);
           persistParams();
@@ -1667,6 +1727,15 @@
       btnSave.addEventListener('click', () => {
         persistParams();
         showToast('現在の設定を保存しました');
+        resetIdleTimer();
+      });
+
+      btnResetShipPos.addEventListener('click', () => {
+        params.shipOffsetX = 0;
+        params.shipOffsetY = 0;
+        updateBadges();
+        persistParams();
+        showToast('船の位置を中央に戻しました');
         resetIdleTimer();
       });
 
@@ -1798,6 +1867,7 @@
           sunDir:        gl.getUniformLocation(program, 'uSunDir'),
           wave:          gl.getUniformLocation(program, 'uWave'),
           ship:          gl.getUniformLocation(program, 'uShip'),
+          shipPos:       gl.getUniformLocation(program, 'uShipPos'),
           v1:            gl.getUniformLocation(program, 'uV1'),
           v2:            gl.getUniformLocation(program, 'uV2'),
           propBow:       gl.getUniformLocation(program, 'uPropBow'),
@@ -1846,8 +1916,62 @@
       }
       function reveal() { if (!panelVisible) setPanelVisible(true); else resetIdleTimer(); }
 
-      window.addEventListener('mousemove', reveal, { passive: true });
-      window.addEventListener('pointermove', (e) => { if (e.pointerType !== 'touch') reveal(); }, { passive: true });
+      // Pointer drag on canvas (outside panel) moves ship & 4 wakes
+      let dragPointerId = null, dragStartX = 0, dragStartY = 0, dragLastX = 0, dragLastY = 0, isDraggingShip = false;
+      function isInsidePanel(x, y) {
+        if (!panelVisible) return false;
+        const r = controlPanel.getBoundingClientRect();
+        return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+      }
+
+      canvas.addEventListener('pointerdown', (e) => {
+        if (e.target !== canvas || !e.isPrimary || e.button !== 0) return;
+        if (isInsidePanel(e.clientX, e.clientY)) return;
+        dragPointerId = e.pointerId;
+        dragStartX = dragLastX = e.clientX;
+        dragStartY = dragLastY = e.clientY;
+        isDraggingShip = false;
+        try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+      });
+
+      canvas.addEventListener('pointermove', (e) => {
+        if (e.pointerId !== dragPointerId) return;
+        const dxTotal = e.clientX - dragStartX;
+        const dyTotal = e.clientY - dragStartY;
+        if (!isDraggingShip && (dxTotal * dxTotal + dyTotal * dyTotal > 9)) {
+          isDraggingShip = true;
+        }
+        if (isDraggingShip) {
+          const rect = canvas.getBoundingClientRect();
+          const minCssDim = Math.max(1, Math.min(rect.width, rect.height));
+          const dx = e.clientX - dragLastX;
+          const dy = e.clientY - dragLastY;
+          params.shipOffsetX = clampNum(params.shipOffsetX + dx / minCssDim, -1.5, 1.5, params.shipOffsetX);
+          params.shipOffsetY = clampNum(params.shipOffsetY - dy / minCssDim, -1.5, 1.5, params.shipOffsetY);
+          updateBadges();
+          if (panelVisible) resetIdleTimer();
+        }
+        dragLastX = e.clientX;
+        dragLastY = e.clientY;
+      });
+
+      function endShipDrag(e) {
+        if (e.pointerId !== dragPointerId) return;
+        if (isDraggingShip) persistParams();
+        try { canvas.releasePointerCapture(e.pointerId); } catch (_) {}
+        dragPointerId = null;
+        isDraggingShip = false;
+      }
+      canvas.addEventListener('pointerup', endShipDrag);
+      canvas.addEventListener('pointercancel', endShipDrag);
+
+      window.addEventListener('mousemove', (e) => {
+        if (dragPointerId !== null || e.buttons !== 0) return;
+        reveal();
+      }, { passive: true });
+      window.addEventListener('pointermove', (e) => {
+        if (e.pointerType !== 'touch' && dragPointerId === null && e.buttons === 0) reveal();
+      }, { passive: true });
       ['pointerdown', 'pointermove', 'touchstart', 'input', 'change', 'keydown', 'wheel', 'focusin'].forEach((ev) => {
         controlPanel.addEventListener(ev, () => { if (panelVisible) resetIdleTimer(); }, { passive: true });
       });
@@ -1894,8 +2018,8 @@
         const dt = Math.min(Math.max((nowMs - lastMs) * 0.001, 0), 0.1);
         lastMs = nowMs;
 
-        // Unified angle basis: 0°=UP (+Y), clockwise (90°=RIGHT, 180°=DOWN, 270°=LEFT)
-        const shipRad = params.shipHeading * (Math.PI / 180);
+        // Unified angle basis: 0°=LEFT (-X), clockwise positive (+90°=UP, ±180°=RIGHT, -90°=DOWN)
+        const shipRad = (params.shipHeading - 90) * (Math.PI / 180);
         const shipFx = Math.sin(shipRad);
         const shipFy = Math.cos(shipRad);
 
@@ -1929,6 +2053,7 @@
 
         gl.uniform4f(u.wave, params.bigWaveHeight, params.waveFine, params.rippleNoise, params.floatingFoam);
         gl.uniform4f(u.ship, params.shipLength, params.shipWidth, shipRad, params.shipSpeed);
+        gl.uniform2f(u.shipPos, params.shipOffsetX, params.shipOffsetY);
 
         gl.uniform4f(u.v1, params.vAngle * (Math.PI / 180), params.vMaxWidth, params.vSatDist, params.vThickness);
         gl.uniform4f(u.v2, params.vDecay, params.vNoise, params.vIntensity, params.propWidth);

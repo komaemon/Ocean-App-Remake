@@ -40,6 +40,7 @@ class OceanRenderer : GLSurfaceView.Renderer {
   private var uSunDirLoc = -1
   private var uWaveLoc = -1
   private var uShipLoc = -1
+  private var uShipPosLoc = -1
   private var uV1Loc = -1
   private var uV2Loc = -1
   private var uPropBowLoc = -1
@@ -92,6 +93,7 @@ class OceanRenderer : GLSurfaceView.Renderer {
     uSunDirLoc = GLES20.glGetUniformLocation(programId, "uSunDir")
     uWaveLoc = GLES20.glGetUniformLocation(programId, "uWave")
     uShipLoc = GLES20.glGetUniformLocation(programId, "uShip")
+    uShipPosLoc = GLES20.glGetUniformLocation(programId, "uShipPos")
     uV1Loc = GLES20.glGetUniformLocation(programId, "uV1")
     uV2Loc = GLES20.glGetUniformLocation(programId, "uV2")
     uPropBowLoc = GLES20.glGetUniformLocation(programId, "uPropBow")
@@ -115,8 +117,8 @@ class OceanRenderer : GLSurfaceView.Renderer {
     lastFrameMs = nowMs
 
     val p = params
-    // Unified angle basis: 0°=UP (+Y), clockwise (90°=RIGHT, 180°=DOWN, 270°=LEFT)
-    val shipRad = (p.shipHeading * (PI / 180.0)).toFloat()
+    // Unified angle basis: 0°=LEFT (-X), clockwise positive (+90°=UP, ±180°=RIGHT, -90°=DOWN)
+    val shipRad = ((p.shipHeading - 90f) * (PI / 180.0)).toFloat()
     val shipFx = sin(shipRad.toDouble()).toFloat()
     val shipFy = cos(shipRad.toDouble()).toFloat()
 
@@ -160,6 +162,7 @@ class OceanRenderer : GLSurfaceView.Renderer {
 
     GLES20.glUniform4f(uWaveLoc, p.bigWaveHeight, p.waveFine, p.rippleNoise, p.floatingFoam)
     GLES20.glUniform4f(uShipLoc, p.shipLength, p.shipWidth, shipRad, p.shipSpeed)
+    GLES20.glUniform2f(uShipPosLoc, p.shipOffsetX, p.shipOffsetY)
 
     GLES20.glUniform4f(uV1Loc, (p.vAngle * (PI / 180.0)).toFloat(), p.vMaxWidth, p.vSatDist, p.vThickness)
     GLES20.glUniform4f(uV2Loc, p.vDecay, p.vNoise, p.vIntensity, p.propWidth)
@@ -224,6 +227,7 @@ class OceanRenderer : GLSurfaceView.Renderer {
 
       uniform vec4  uWave;
       uniform vec4  uShip;
+      uniform vec2  uShipPos;
 
       uniform vec4  uV1;
       uniform vec4  uV2;
@@ -605,7 +609,8 @@ class OceanRenderer : GLSurfaceView.Renderer {
         float hRad = uShip.z;
         vec2 shipFwd   = vec2(sin(hRad), cos(hRad));
         vec2 shipRight = vec2(cos(hRad), -sin(hRad));
-        vec2 shipCoord = vec2(dot(centered, shipRight), dot(centered, shipFwd));
+        vec2 shipRel   = centered - uShipPos;
+        vec2 shipCoord = vec2(dot(shipRel, shipRight), dot(shipRel, shipFwd));
 
         vec2 worldPos = (centered + uScrolls.xy) * scale;
         vec2 macro = macroVariation(worldPos, t);

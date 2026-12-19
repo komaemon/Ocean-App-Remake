@@ -19,6 +19,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
@@ -37,6 +38,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,6 +60,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.ui.theme.MyApplicationTheme
 import kotlinx.coroutines.delay
+import kotlin.math.min
 
 private val OceanDeepBg = Color(0xFF031326)
 private const val IDLE_AUTO_HIDE_MS = 5000L
@@ -67,6 +70,7 @@ class MainActivity : ComponentActivity() {
   private val activityPulseMs = mutableLongStateOf(0L)
   private var lastCloseMs = 0L
   private var isImmersive = true
+  private var isShipDragging = false
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
@@ -86,7 +90,8 @@ class MainActivity : ComponentActivity() {
             isImmersive = fullscreenState
             applySystemBars(fullscreenState)
           },
-          onPanelExplicitlyClosed = { lastCloseMs = SystemClock.uptimeMillis() }
+          onPanelExplicitlyClosed = { lastCloseMs = SystemClock.uptimeMillis() },
+          onShipDraggingChange = { isShipDragging = it }
         )
       }
     }
@@ -112,9 +117,8 @@ class MainActivity : ComponentActivity() {
     val now = SystemClock.uptimeMillis()
     when (ev.actionMasked) {
       MotionEvent.ACTION_MOVE -> {
-        if (now - lastCloseMs > 350L) {
+        if (!isShipDragging && now - lastCloseMs > 350L) {
           activityPulseMs.longValue = now
-          panelTriggerCount.longValue = now
         }
       }
       MotionEvent.ACTION_DOWN -> activityPulseMs.longValue = now
@@ -145,12 +149,14 @@ fun OceanDisplayScreen(
   externalActivityMs: Long,
   isFullscreen: Boolean,
   onToggleFullscreen: () -> Unit,
-  onPanelExplicitlyClosed: () -> Unit
+  onPanelExplicitlyClosed: () -> Unit,
+  onShipDraggingChange: (Boolean) -> Unit
 ) {
   val context = LocalContext.current
   val lifecycleOwner = LocalLifecycleOwner.current
 
   var params by remember { mutableStateOf(OceanPrefs.load(context)) }
+  val latestParams = rememberUpdatedState(params)
   var activePresetKey by remember { mutableStateOf("deepOcean") }
   var panelVisible by remember { mutableStateOf(false) }
   var showHint by remember { mutableStateOf(true) }
@@ -253,7 +259,12 @@ fun OceanDisplayScreen(
           while (true) {
             val event = awaitPointerEvent(PointerEventPass.Initial)
             when (event.type) {
-              PointerEventType.Enter, PointerEventType.Move -> revealAndRefresh()
+              PointerEventType.Enter -> revealAndRefresh()
+              PointerEventType.Move -> {
+                if (event.changes.none { it.pressed }) {
+                  revealAndRefresh()
+                }
+              }
               PointerEventType.Press, PointerEventType.Scroll -> refreshIfVisible()
               else -> Unit
             }
@@ -276,6 +287,35 @@ fun OceanDisplayScreen(
               } else {
                 revealAndRefresh()
               }
+            }
+          )
+        }
+        .pointerInput(Unit) {
+          detectDragGestures(
+            onDragStart = {
+              onShipDraggingChange(true)
+              refreshIfVisible()
+            },
+            onDragEnd = {
+              onShipDraggingChange(false)
+              OceanPrefs.save(context, latestParams.value)
+              refreshIfVisible()
+            },
+            onDragCancel = {
+              onShipDraggingChange(false)
+              OceanPrefs.save(context, latestParams.value)
+            },
+            onDrag = { change, dragAmount ->
+              change.consume()
+              val minDim = min(size.width, size.height).coerceAtLeast(1).toFloat()
+              val cur = latestParams.value
+              val updated = cur.copy(
+                shipOffsetX = (cur.shipOffsetX + dragAmount.x / minDim).coerceIn(-1.5f, 1.5f),
+                shipOffsetY = (cur.shipOffsetY - dragAmount.y / minDim).coerceIn(-1.5f, 1.5f)
+              )
+              glView.renderer.params = updated
+              params = updated
+              refreshIfVisible()
             }
           )
         }
@@ -343,10 +383,19 @@ fun OceanDisplayScreen(
         activePresetKey = activePresetKey,
         idleProgress = idleProgress,
         isFullscreen = isFullscreen,
-        onParamsChange = { params = it },
+        onParamsChange = { updated ->
+          glView.renderer.params = updated
+          params = updated
+        },
         onApplyPreset = { preset ->
           activePresetKey = preset.key
-          params = preset.params.copy(guideEnabled = params.guideEnabled)
+          val updated = preset.params.copy(
+            guideEnabled = params.guideEnabled,
+            shipOffsetX = params.shipOffsetX,
+            shipOffsetY = params.shipOffsetY
+          )
+          glView.renderer.params = updated
+          params = updated
           toastMessage = "プリセット適用: ${preset.label}"
         },
         onSave = {
@@ -355,14 +404,23 @@ fun OceanDisplayScreen(
         },
         onReset = {
           activePresetKey = "deepOcean"
-          params = OceanParams()
-          OceanPrefs.save(context, params)
+          val updated = OceanParams()
+          glView.renderer.params = updated
+          params = updated
+          OceanPrefs.save(context, updated)
           toastMessage = "デフォルト設定に戻しました"
         },
         onCopyJson = {
           val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
           cb.setPrimaryClip(ClipData.newPlainText("Ocean Display Settings", OceanPrefs.toJson(params)))
           toastMessage = "設定JSONをコピーしました"
+        },
+        onResetShipPosition = {
+          val updated = params.copy(shipOffsetX = 0f, shipOffsetY = 0f)
+          glView.renderer.params = updated
+          params = updated
+          OceanPrefs.save(context, updated)
+          toastMessage = "船の位置を中央に戻しました"
         },
         onToggleFullscreen = onToggleFullscreen,
         onClose = {
